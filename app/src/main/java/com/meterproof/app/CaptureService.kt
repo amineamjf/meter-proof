@@ -312,7 +312,13 @@ class CaptureService : LifecycleService() {
         @Deprecated("Deprecated in Java")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
 
-        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderEnabled(provider: String) {
+            // GPS فُعّل أثناء الجلسة: نعيد التسجيل ليبدأ التسليم حتى لو فشل التسجيل الأول
+            if (settings.active) {
+                stopLocationUpdates()
+                startLocationUpdates()
+            }
+        }
 
         override fun onProviderDisabled(provider: String) {}
     }
@@ -973,19 +979,31 @@ class CaptureService : LifecycleService() {
         }
         val lm = getSystemService(LocationManager::class.java)
         val interval = if (gpsFast) 5_000L else 30_000L
+        // نسجّل المستمع على كل مزوّد موجود في الجهاز حتى لو كان مغلقًا الآن: أندرويد يبدأ التسليم
+        // تلقائيًا حين يُفعَّل. فحص isProviderEnabled السابق كان يترك المستمع بلا GPS إن فُعّل بعد بدء الجلسة.
+        var registered = 0
         try {
+            val existing = lm.allProviders
             for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
-                if (!lm.isProviderEnabled(p)) continue
-                lm.requestLocationUpdates(p, interval, 0f, locationListener, Looper.getMainLooper())
-                val known = lm.getLastKnownLocation(p)
+                if (p !in existing) continue
+                try {
+                    lm.requestLocationUpdates(p, interval, 0f, locationListener, Looper.getMainLooper())
+                    registered++
+                } catch (e: IllegalArgumentException) {
+                    continue
+                }
+                val known = try { lm.getLastKnownLocation(p) } catch (e: Exception) { null }
                 val current = lastLocation
                 if (known != null && (current == null || known.time > current.time)) {
                     lastLocation = known
                 }
             }
-            locationListening = true
         } catch (e: SecurityException) {
             settings.lastError = "الموقع مرفوض من النظام"
+        }
+        locationListening = registered > 0
+        if (!locationListening && settings.lastError.isEmpty()) {
+            settings.lastError = "لا يوجد مزوّد موقع في الجهاز"
         }
     }
 

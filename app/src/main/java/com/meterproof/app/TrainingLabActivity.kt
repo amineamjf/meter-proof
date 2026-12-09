@@ -98,6 +98,15 @@ class TrainingLabActivity : Activity() {
         sb.append("• تعليمات «تجاهل»: ").append(ins.count { it.kind == InstructionKind.IGNORE }).append('\n')
         sb.append("• صور مصنَّفة: فاتورة ").append(c.invoice).append("، بلا فاتورة ").append(c.none)
             .append("، ورقة مشابهة ").append(c.similar).append("، غير واضح ").append(c.unclear).append('\n')
+        val boxed = ins.filter { it.kind == InstructionKind.RECOGNIZE }.map { it.photoId }.toSet()
+        val invoiceNoBox = labels.count { (id, l) -> l == PhotoLabels.Label.INVOICE && id !in boxed }
+        val usable = boxed.size
+        if (invoiceNoBox > 0 || usable < 8 || c.none + c.similar < 8) {
+            sb.append("⚠ التدريب يتعلم من صور فيها مربع مرسوم على الفاتورة فقط (يلزم 8 على الأقل) ومن 8 صور «بلا فاتورة» على الأقل. ")
+                .append("التصنيف «فاتورة» وحده لا يكفي: عندك الآن ").append(usable).append(" صورة بمربع، و")
+                .append(invoiceNoBox).append(" مصنَّفة «فاتورة» بلا مربع (لا يتعلم منها). ")
+                .append("افتح «التعليمات (مربعات)» وارسم مربعًا حول الفاتورة في كل صورة.\n\n")
+        }
         sb.append("• نظام العدادات: غير مفعّل (مؤجل، بياناته منفصلة تمامًا)\n\n")
 
         val reg = ds.registry
@@ -146,15 +155,12 @@ class TrainingLabActivity : Activity() {
             ui.post {
                 training = false
                 trainButton.isEnabled = true
-                val msg = when {
-                    outcome == null -> "تعذّر التدريب (ذاكرة أو صور تالفة). لم يتغير شيء."
-                    outcome.decision != null ->
-                        if (outcome.decision.accepted) "اعتُمد إصدار جديد رقم ${outcome.decision.entry.meta.version}."
-                        else "رُفض الإصدار الجديد: ${ModelLabels.reasonArabic(outcome.decision.reason)}. المستقر السابق باقٍ."
-                    else -> "لم يبلغ النموذج الجديد الهدف، والمستقر السابق (إن وُجد) باقٍ. " +
-                        "التفاصيل في «التعليمات (مربعات) ← درّب الآن»."
+                if (outcome == null) {
+                    AlertDialog.Builder(this).setMessage("تعذّر التدريب (ذاكرة أو صور تالفة). لم يتغير شيء.")
+                        .setPositiveButton("حسنًا", null).show()
+                } else {
+                    TrainingOutcomeDialog.show(this, outcome)
                 }
-                AlertDialog.Builder(this).setMessage(msg).setPositiveButton("حسنًا", null).show()
                 refresh()
             }
         }.start()

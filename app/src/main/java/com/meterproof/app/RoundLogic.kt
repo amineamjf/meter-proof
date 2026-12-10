@@ -73,7 +73,11 @@ object RoundLogic {
             lon = lon,
             state = state,
             photoId = m.recordId ?: m.arrivalRecord,
-            visitedAt = maxOf(m.doneAt, m.arrivalAt)
+            visitedAt = maxOf(m.doneAt, m.arrivalAt),
+            contract = m.contract,
+            quartier = m.quartier,
+            address = m.address,
+            customerName = if (CustomerInfo.SHOW) m.customerName else ""
         )
     }
 

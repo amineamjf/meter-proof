@@ -24,6 +24,23 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Bundle MapLibre GL JS (BSD-3, pinned) for the 3D map
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/assets/map3d" /tmp/ml
+          cd /tmp/ml
+          npm pack maplibre-gl@4.7.1 --silent
+          tar xzf maplibre-gl-4.7.1.tgz
+          cp package/dist/maplibre-gl.js package/dist/maplibre-gl.css "$GITHUB_WORKSPACE/app/src/main/assets/map3d/"
+
+      - name: Bundle Arabic RTL text plugin (BSD-2, pinned) for the 3D map
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/rtl "$GITHUB_WORKSPACE/app/src/main/assets/map3d"
+          cd /tmp/rtl
+          npm pack @mapbox/mapbox-gl-rtl-text@0.2.3 --silent
+          tar xzf ./*.tgz
+          cp package/mapbox-gl-rtl-text.min.js "$GITHUB_WORKSPACE/app/src/main/assets/map3d/rtl.js"
+
       - name: Unit tests
         run: gradle testDebugUnitTest --stacktrace
 

@@ -78,6 +78,7 @@ class MapActivity : Activity() {
                 Toast.makeText(this, "رابط بلاطات مخصص مضبوط، فهو الطبقة المعتمدة. امسحه من الشاشة الرئيسية للتبديل", Toast.LENGTH_LONG).show()
             }
         })
+        bar.addView(barButton("3D") { startActivity(android.content.Intent(this, Map3dActivity::class.java)) })
         downloadButton = barButton("⬇ تحميل") { onDownloadClick() }
         bar.addView(downloadButton)
         root.addView(

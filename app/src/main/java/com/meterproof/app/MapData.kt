@@ -55,5 +55,9 @@ data class MeterPoint(
     val lon: Double,
     val state: MeterMarkState,
     val photoId: String?,
-    val visitedAt: Long
+    val visitedAt: Long,
+    val contract: String = "",
+    val quartier: String = "",
+    val address: String = "",
+    val customerName: String = ""
 )

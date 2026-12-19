@@ -174,6 +174,11 @@ class Settings(context: Context) {
     val minimalUiActive: Boolean
         get() = workerMinimal && syncToken.isNotEmpty()
 
+    /** حجم مسار GPS (بايت) الذي صُدِّر كصورة/فيديو ولم يُمسح بعد؛ 0 = لا شيء بانتظار المسح */
+    var routeExportedBytes: Long
+        get() = sp.getLong("routeExportedBytes", 0L)
+        set(v) = sp.edit().putLong("routeExportedBytes", v).apply()
+
     var lastSyncAt: Long
         get() = sp.getLong("lastSyncAt", 0L)
         set(v) = sp.edit().putLong("lastSyncAt", v).apply()

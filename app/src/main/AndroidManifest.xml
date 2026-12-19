@@ -95,6 +95,10 @@
             android:exported="false"
             android:label="الخارطة" />
         <activity
+            android:name=".RouteExportActivity"
+            android:exported="false"
+            android:label="صورة وفيديو المسار" />
+        <activity
             android:name=".SyncActivity"
             android:exported="false"
             android:label="الربط بالخادم" />

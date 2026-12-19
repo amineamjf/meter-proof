@@ -312,6 +312,9 @@ class MainActivity : Activity() {
         col.addView(label("التصدير والتحقق", true))
         exportButton = button("تصدير الصور والسجلات إلى التنزيلات", Ui.Kind.PRIMARY, Ui.Icon.EXPORT) { doExport() }
         col.addView(exportButton)
+        col.addView(button("صورة وفيديو المسار فوق القمر الصناعي", Ui.Kind.TONAL, Ui.Icon.MAP) {
+            startActivity(Intent(this, RouteExportActivity::class.java))
+        })
         col.addView(button("التحقق من سلسلة البصمات", Ui.Kind.SECONDARY, Ui.Icon.SHIELD) { verifyView.text = store.verify() })
         verifyView = TextView(this).apply { textSize = 14f }
         col.addView(verifyView)

@@ -70,6 +70,16 @@ object PhotoLabels {
         return "PRIVACY_T2" !in set
     }
 
+    /**
+     * هل الصورة سليمة التحليل؟ المحلل يحتاج الإطار كاملًا. صور T2 مجرّدة بالكامل، وصور T0 مجرّدة
+     * عدا منطقة الفاتورة، فسماتها لا تمثّل مشهدًا حقيقيًا ولا تدخل التدريب. صور وضع الوجوه
+     * (PRIVACY_LEGACY) والسجلات القديمة بلا علامة واضحة وتصلح.
+     */
+    fun clearForAnalysis(flags: String): Boolean {
+        val set = flags.split(',', ';', ' ', '|').filter { it.isNotBlank() }
+        return "PRIVACY_T2" !in set && "PRIVACY_T0" !in set
+    }
+
     private fun parse(detail: String): Map<String, String> =
         detail.split(';')
             .filter { it.contains('=') }

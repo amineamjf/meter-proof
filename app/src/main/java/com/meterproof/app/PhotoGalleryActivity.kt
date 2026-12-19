@@ -2,9 +2,12 @@ package com.meterproof.app
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -24,6 +27,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.meterproof.app.PhotoLabels.Label
+import com.meterproof.app.delivery.DeliveryState
+import com.meterproof.app.delivery.InvoiceModel
+import com.meterproof.app.delivery.PhotoFeature
+import com.meterproof.app.delivery.SampleCodec
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -33,7 +40,8 @@ import java.util.concurrent.Executors
  *
  * التصنيف أحداث جديدة في السجل المبصوم (PHOTO_LABEL) ولا يمسّ الصور ولا سجلاتها.
  * لا يوجد حذف ولا مشاركة هنا عمدًا: الحذف ينتظر موافقة المالك على أسلوبه (انظر docs/ROADMAP.md، C2).
- * التدريب نفسه من الصور المحفوظة هو الخطوة التالية (C4)؛ هذه الشاشة تجهّز العينات وتعدّها فقط.
+ * التدريب (C4): زر «تدرّب» وزر «حالة التدريب» يفتحان TrainingStatusActivity. وإن وُجد نموذج مدرَّب تُعرض على
+ * الصور نتيجة الكاشف (شارة على المصغّرات، وإطار الورقة ودرجتها في العرض الكبير) مع مقارنتها بتصنيفك.
  */
 class PhotoGalleryActivity : Activity() {
 
@@ -44,6 +52,7 @@ class PhotoGalleryActivity : Activity() {
     }
 
     private lateinit var store: EvidenceStore
+    private lateinit var trainer: PhotoTrainer
     private lateinit var header: TextView
     private lateinit var countsView: TextView
     private lateinit var grid: GridView
@@ -53,6 +62,8 @@ class PhotoGalleryActivity : Activity() {
     private var shown: List<Item> = emptyList()
     private var labels: Map<String, Label> = emptyMap()
     private var info: Map<String, String> = emptyMap()
+    private var model: InvoiceModel? = null
+    private var features: Map<String, PhotoFeature> = emptyMap()
     private var filter = Filter.ALL
     private val selected = LinkedHashSet<String>()
 
@@ -69,6 +80,7 @@ class PhotoGalleryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = EvidenceStore(this)
+        trainer = PhotoTrainer(this)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
 
         val root = LinearLayout(this).apply {
@@ -103,6 +115,19 @@ class PhotoGalleryActivity : Activity() {
         labelRow.addView(smallButton("مسح") { labelSelected(null) }, weight())
         root.addView(labelRow)
 
+        // التدريب على الصور المصنَّفة (C4)
+        val trainRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        trainRow.addView(smallButton("تدرّب") {
+            startActivity(
+                Intent(this, TrainingStatusActivity::class.java)
+                    .putExtra(TrainingStatusActivity.EXTRA_AUTO_TRAIN, true)
+            )
+        }, weight())
+        trainRow.addView(smallButton("حالة التدريب") {
+            startActivity(Intent(this, TrainingStatusActivity::class.java))
+        }, weight())
+        root.addView(trainRow)
+
         val cellSize = resources.displayMetrics.widthPixels / 3 - dp(8)
         grid = GridView(this).apply {
             numColumns = 3
@@ -118,6 +143,7 @@ class PhotoGalleryActivity : Activity() {
                     val img: ImageView
                     val box: CheckBox
                     val badge: TextView
+                    val detBadge: TextView
                     if (convertView == null) {
                         cell = FrameLayout(this@PhotoGalleryActivity)
                         cell.layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, cellSize)
@@ -150,11 +176,25 @@ class PhotoGalleryActivity : Activity() {
                                 Gravity.BOTTOM or Gravity.START
                             )
                         )
+                        detBadge = TextView(this@PhotoGalleryActivity).apply {
+                            textSize = 11f
+                            setTextColor(Color.WHITE)
+                            setPadding(dp(6), dp(2), dp(6), dp(2))
+                            visibility = View.GONE
+                        }
+                        cell.addView(
+                            detBadge,
+                            FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                                Gravity.BOTTOM or Gravity.END
+                            )
+                        )
                     } else {
                         cell = convertView as FrameLayout
                         img = cell.getChildAt(0) as ImageView
                         box = cell.getChildAt(1) as CheckBox
                         badge = cell.getChildAt(2) as TextView
+                        detBadge = cell.getChildAt(3) as TextView
                     }
 
                     val item = shown[position]
@@ -190,6 +230,17 @@ class PhotoGalleryActivity : Activity() {
                         else -> badge.visibility = View.GONE
                     }
 
+                    val m = model
+                    val feat = features[item.id]
+                    if (m != null && feat != null) {
+                        val d = DetectionReview.review(feat, m, label)
+                        detBadge.text = detectionShort(d)
+                        detBadge.setBackgroundColor(detectionColor(d))
+                        detBadge.visibility = View.VISIBLE
+                    } else {
+                        detBadge.visibility = View.GONE
+                    }
+
                     box.setOnCheckedChangeListener(null)
                     box.isChecked = selected.contains(item.id)
                     box.setOnCheckedChangeListener { _, checked ->
@@ -202,6 +253,12 @@ class PhotoGalleryActivity : Activity() {
         }
         root.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+        reload()
+    }
+
+    /** العودة من شاشة حالة التدريب: النموذج والسمات قد تغيّرت. */
+    override fun onRestart() {
+        super.onRestart()
         reload()
     }
 
@@ -226,6 +283,55 @@ class PhotoGalleryActivity : Activity() {
         Label.UNCLEAR -> Color.parseColor("#EF6C00")
     }
 
+    // ---------------------------------------------------------------- نتيجة الكاشف على الصور
+
+    private fun detectionColor(d: DetectionReview.Info): Int = when {
+        d.agreement == DetectionReview.Agreement.MISSED ||
+            d.agreement == DetectionReview.Agreement.FALSE_ALARM -> Color.parseColor("#C62828")
+        d.state == DeliveryState.DETECTED -> Color.parseColor("#2E7D32")
+        d.state == DeliveryState.UNCERTAIN -> Color.parseColor("#EF6C00")
+        else -> Color.parseColor("#546E7A")
+    }
+
+    /** نص قصير للمصغّرة. علامة ⚠ تعني أن النموذج يخالف تصنيفك (فات فاتورة أو إنذار كاذب). */
+    private fun detectionShort(d: DetectionReview.Info): String {
+        val score = d.score?.let { SampleCodec.pct(it) }
+        val base = when (d.state) {
+            DeliveryState.DETECTED -> "🔎 فاتورة $score%"
+            DeliveryState.UNCERTAIN -> "🔎 غير مؤكد $score%"
+            DeliveryState.NONE -> "🔎 لا فاتورة $score%"
+            null -> "🔎 لا ورقة"
+        }
+        val bad = d.agreement == DetectionReview.Agreement.MISSED ||
+            d.agreement == DetectionReview.Agreement.FALSE_ALARM
+        return if (bad) "$base ⚠" else base
+    }
+
+    private fun detectionLong(d: DetectionReview.Info, m: InvoiceModel, label: Label?): String {
+        val sb = StringBuilder("ما يكتشفه النموذج: ")
+        val score = d.score?.let { SampleCodec.pct(it) }
+        when (d.state) {
+            DeliveryState.DETECTED -> sb.append("فاتورة مكتشَفة (درجة $score%، عتبة القبول ${SampleCodec.pct(m.acceptThreshold)}%)")
+            DeliveryState.UNCERTAIN -> sb.append("غير مؤكد (درجة $score%، بين عتبة عدم اليقين ${SampleCodec.pct(m.uncertainThreshold)}% وعتبة القبول ${SampleCodec.pct(m.acceptThreshold)}%)")
+            DeliveryState.NONE -> sb.append("ورقة مرشَّحة لكنها ليست فاتورة بنظره (درجة $score%)")
+            null -> sb.append("لا مرشح ورقة في الصورة، والكاشف الحي لا يقيّمها أصلًا")
+        }
+        sb.append('\n')
+        sb.append(
+            when (d.agreement) {
+                DetectionReview.Agreement.MATCH -> "✅ يطابق تصنيفك"
+                DetectionReview.Agreement.MISSED -> "❌ فات النموذجَ هذه الفاتورة (تصنيفك: فاتورة)"
+                DetectionReview.Agreement.UNSURE -> "⚠ غير مؤكد وتصنيفك: فاتورة (لا يُسجَّل كشفًا)"
+                DetectionReview.Agreement.FALSE_ALARM -> "❌ إنذار كاذب: عدّها فاتورة وتصنيفك: بلا فاتورة"
+                null -> if (label == Label.UNCLEAR) "الصورة «غير واضح»: لا مقارنة" else "الصورة بلا تصنيف: لا مقارنة"
+            }
+        )
+        if (d.agreement != null) {
+            sb.append("\nتنبيه: إن كانت هذه الصورة ضمن عينات التدريب فالتطابق متفائل. المقياس الأصدق هو الدقة المتقاطعة في «حالة التدريب».")
+        }
+        return sb.toString()
+    }
+
     // ---------------------------------------------------------------- البيانات
 
     private fun reload() {
@@ -240,6 +346,8 @@ class PhotoGalleryActivity : Activity() {
         }
         info = store.describeRecords()
         labels = PhotoLabels.latest(store.events())
+        model = try { trainer.delivery.model() } catch (e: Exception) { null }
+        features = try { trainer.delivery.photoFeatures() } catch (e: Exception) { emptyMap() }
         selected.retainAll(all.map { it.id }.toSet())
         applyFilter()
     }
@@ -265,7 +373,7 @@ class PhotoGalleryActivity : Activity() {
         val c = PhotoLabels.counts(labels)
         val need = PhotoLabels.MIN_PER_CLASS
         val ready = if (PhotoLabels.readyForTraining(c)) {
-            "العينات تكفي للتدريب (التدريب من الصور المحفوظة في الخطوة التالية)"
+            "التصنيفات تكفي عدديًا؛ اضغط «تدرّب» (والعينات الصالحة فعليًا في «حالة التدريب»)"
         } else {
             "يلزم $need فاتورة و$need بلا فاتورة على الأقل للتدريب"
         }
@@ -330,17 +438,21 @@ class PhotoGalleryActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
         }
-        col.addView(
-            ImageView(this).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setImageBitmap(decode(item.file, 1600))
-            },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
+        val base = decode(item.file, 1600)
+        val imageView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageBitmap(base)
+        }
+        col.addView(imageView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val tv = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = 13f
             setPadding(dp(12), dp(8), dp(12), dp(4))
+        }
+        val detTv = TextView(this).apply {
+            setTextColor(Color.parseColor("#FFE082"))
+            textSize = 12f
+            setPadding(dp(12), 0, dp(12), dp(4))
         }
         fun refreshText() {
             val l = labels[item.id]
@@ -348,11 +460,67 @@ class PhotoGalleryActivity : Activity() {
         }
         refreshText()
         col.addView(tv)
+        col.addView(detTv)
+
+        // نتيجة الكاشف على هذه الصورة: تُحسب مرة (أو تُقرأ من الذاكرة) ثم يُعاد الرسم عند تغيير التصنيف
+        var feature: PhotoFeature? = null
+        var featureReady = false
+        fun renderDetection() {
+            val m = model
+            if (m == null) {
+                detTv.text = "ما يكتشفه النموذج: لا نموذج مدرَّب بعد. استعمل «تدرّب» بعد تصنيف صور كافية."
+                return
+            }
+            if (!featureReady) {
+                detTv.text = "ما يكتشفه النموذج: جارٍ التحليل..."
+                return
+            }
+            val f = feature
+            if (f == null) {
+                detTv.text = "ما يكتشفه النموذج: تعذّر تحليل الصورة (مجرّدة بالخصوصية أو غير مقروءة)"
+                return
+            }
+            val d = DetectionReview.review(f, m, labels[item.id])
+            detTv.text = detectionLong(d, m, labels[item.id])
+            val src = base ?: return
+            val region = d.candidate?.region
+            if (region == null) {
+                imageView.setImageBitmap(src)
+                return
+            }
+            val bmp = src.copy(Bitmap.Config.ARGB_8888, true) ?: return
+            val paint = Paint().apply {
+                style = Paint.Style.STROKE
+                strokeWidth = maxOf(4f, bmp.width / 150f)
+                color = detectionColor(d)
+            }
+            val w = bmp.width.toFloat()
+            val h = bmp.height.toFloat()
+            Canvas(bmp).drawRect(region.left * w, region.top * h, region.right * w, region.bottom * h, paint)
+            imageView.setImageBitmap(bmp)
+        }
+        renderDetection()
+        if (model != null) {
+            val clear = PhotoLabels.clearForAnalysis(item.flags)
+            loader.execute {
+                val f = try {
+                    features[item.id] ?: trainer.featureFor(item.id, item.file, clear)
+                } catch (e: Throwable) {
+                    null
+                }
+                ui.post {
+                    feature = f
+                    featureReady = true
+                    renderDetection()
+                }
+            }
+        }
 
         fun setLabel(l: Label?) {
             writeLabels(listOf(item.id), l)
             labels = PhotoLabels.latest(store.events())
             refreshText()
+            renderDetection()
             applyFilter()
         }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

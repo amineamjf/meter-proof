@@ -222,5 +222,6 @@ object SyncManager {
         c.photoOnStop?.let { s.photoOnStop = it }
         c.paused?.let { s.paused = it }
         c.privacyMode?.let { s.privacyMode = it }
+        c.workerMinimal?.let { s.workerMinimal = it }
     }
 }

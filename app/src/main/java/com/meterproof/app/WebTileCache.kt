@@ -26,7 +26,7 @@ object WebTileCache {
 
     private fun allowed(host: String?): Boolean =
         host != null && (host.endsWith("arcgisonline.com") || host.endsWith("cartocdn.com") ||
-            host.endsWith("openfreemap.org"))
+            host.endsWith("openfreemap.org") || host == "s3.amazonaws.com")
 
     fun dir(c: Context): File = File(c.applicationContext.filesDir, "webtiles").apply { mkdirs() }
 
@@ -51,6 +51,7 @@ object WebTileCache {
             if (rq == null || !"GET".equals(rq.method, ignoreCase = true)) return null
             val url = rq.url.toString()
             if (!url.startsWith("https://") || !allowed(rq.url.host)) return null
+            if (rq.url.host == "s3.amazonaws.com" && rq.url.path?.startsWith("/elevation-tiles-prod/") != true) return null
             val d = dir(c)
             val k = hash(url)
             val bin = File(d, "$k.bin")

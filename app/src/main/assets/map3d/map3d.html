@@ -81,6 +81,24 @@ function addMeters(){
  if(!map.getLayer('msel'))map.addLayer({id:'msel',type:'circle',source:'m',filter:['==',['get','id'],SEL||''],paint:{'circle-color':'rgba(0,0,0,0)','circle-radius':['interpolate',['linear'],['zoom'],12,10,16,15,19,20],'circle-stroke-width':3,'circle-stroke-color':'#0ea5e9'}});
 }
 map.on('style.load',addMeters);
+// ---- تضاريس حقيقية (ارتفاعات AWS Terrain Tiles) ودوران 360° تلقائي، كما في عارضات الأرض ثلاثية الأبعاد ----
+const DEM='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+let TERR=false,ORB=0,orbRaf=0;
+try{TERR=localStorage.getItem('terr3d')=='1'}catch(e){}
+function applyTerrain(){
+ try{
+  if(TERR){
+   if(!map.getSource('dem'))map.addSource('dem',{type:'raster-dem',tiles:[DEM],encoding:'terrarium',tileSize:256,maxzoom:15});
+   map.setTerrain({source:'dem',exaggeration:1.4});
+  }else if(map.getTerrain()){map.setTerrain(null)}
+ }catch(e){}
+}
+map.on('style.load',applyTerrain);
+window.__terr=()=>{TERR=!TERR;try{localStorage.setItem('terr3d',TERR?'1':'0')}catch(e){}applyTerrain();if(TERR&&map.getPitch()<30)map.easeTo({pitch:60,duration:600});say(TERR?'تضاريس مفعّلة (تحتاج إنترنت أول مرة، ثم تُخزَّن)':'تضاريس مُعطّلة');bot()};
+function orbStep(){if(!ORB)return;map.setBearing((map.getBearing()+0.25)%360);orbRaf=requestAnimationFrame(orbStep)}
+function orbStop(){ORB=0;cancelAnimationFrame(orbRaf);bot()}
+window.__orb=()=>{if(ORB)return orbStop();if(NAV)return say('أوقف التوجيه أولًا.');ORB=1;if(map.getPitch()<30)map.easeTo({pitch:60,duration:600});orbStep();bot()};
+['mousedown','touchstart','wheel'].forEach(ev=>map.getCanvas().addEventListener(ev,()=>{if(ORB)orbStop()},{passive:true}));
 // ---- مسار GPS: خط بتدرّج من الانطلاق إلى آخر موقع، أسهم اتجاه، ترقيم ترتيب زيارة العدادات ----
 function trkFC(){const c=TRK.pts.map(p=>[p[0],p[1]]);return{type:'FeatureCollection',features:c.length>1?[{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:c}}]:[]}}
 function arrowImg(){const s=64,cv=document.createElement('canvas');cv.width=cv.height=s;const x=cv.getContext('2d');x.lineJoin='round';x.beginPath();x.moveTo(8,14);x.lineTo(56,32);x.lineTo(8,50);x.lineTo(20,32);x.closePath();x.fillStyle='#1e3a8a';x.strokeStyle='#ffffff';x.lineWidth=6;x.stroke();x.fill();return x.getImageData(0,0,s,s)}
@@ -162,7 +180,7 @@ function bot(){
  else{const c=map.getCenter(),z=map.getZoom();off=boxes.some(b=>b.m==mode&&c.lng>=b.w&&c.lng<=b.e&&c.lat>=b.s&&c.lat<=b.n&&z>=b.z0-0.5&&z<=b.z1+1)?'✓ يعمل بلا إنترنت':'○ يحتاج إنترنت'}
  let mb='?';try{mb=KB.cacheInfo()}catch(e){}
  const B=(k,t)=>`<button class="${mode==k?'on':''}" onclick="__m('${k}')">${t}</button>`;
- $('#bot').innerHTML=B('sat','قمر صناعي')+B('plan','مخطط')+B('d3','3D')+`<button class="${showTrk?'on':''}" onclick="__trk()">المسار</button><button onclick="__tilt()">إمالة</button><button onclick="__dl()">${dlConf?'تأكيد ('+dlConf.n+' صورة ≈ '+dlConf.mb+' م.ب)':'⬇ تحميل المنطقة'}</button><button onclick="__clr()">${clrConf?'تأكيد: تفريغ':'الذاكرة '+mb+' م.ب'}</button><span style="background:#fff;border-radius:16px;padding:7px 12px;font:600 12px system-ui">${off}</span>`;
+ $('#bot').innerHTML=B('sat','قمر صناعي')+B('plan','مخطط')+B('d3','3D')+`<button class="${showTrk?'on':''}" onclick="__trk()">المسار</button><button onclick="__tilt()">إمالة</button><button class="${TERR?'on':''}" onclick="__terr()">تضاريس</button><button class="${ORB?'on':''}" onclick="__orb()">دوران 360°</button><button onclick="__dl()">${dlConf?'تأكيد ('+dlConf.n+' صورة ≈ '+dlConf.mb+' م.ب)':'⬇ تحميل المنطقة'}</button><button onclick="__clr()">${clrConf?'تأكيد: تفريغ':'الذاكرة '+mb+' م.ب'}</button><span style="background:#fff;border-radius:16px;padding:7px 12px;font:600 12px system-ui">${off}</span>`;
 }
 window.__m=k=>{if(k==mode)return;mode=k;dlConf=0;map.setStyle(STY[k]());map.once('style.load',()=>{map.easeTo({pitch:k=='d3'?60:map.getPitch()})});bot()};
 window.__tilt=()=>map.easeTo({pitch:map.getPitch()>20?0:60,duration:500});

@@ -165,6 +165,15 @@ class Settings(context: Context) {
         get() = sp.getInt("syncInterval", 300)
         set(v) = sp.edit().putInt("syncInterval", v).apply()
 
+    /** واجهة العامل المبسّطة: يحدّدها المدير، ولا تسري إلا والهاتف مربوط بالخادم */
+    var workerMinimal: Boolean
+        get() = sp.getBoolean("workerMinimal", false)
+        set(v) = sp.edit().putBoolean("workerMinimal", v).apply()
+
+    /** الواجهة المبسّطة فعّالة فعلًا (مربوط + مفعّلة من المدير) */
+    val minimalUiActive: Boolean
+        get() = workerMinimal && syncToken.isNotEmpty()
+
     var lastSyncAt: Long
         get() = sp.getLong("lastSyncAt", 0L)
         set(v) = sp.edit().putLong("lastSyncAt", v).apply()

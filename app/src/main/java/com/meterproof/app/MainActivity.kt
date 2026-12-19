@@ -40,6 +40,7 @@ class MainActivity : Activity() {
 
     private lateinit var settings: Settings
     private lateinit var store: EvidenceStore
+    private var builtMinimal = false
 
     private lateinit var statusView: TextView
     private lateinit var verifyView: TextView
@@ -102,6 +103,7 @@ class MainActivity : Activity() {
         uiHandler.post(ticker)
         // فتح التطبيق فرصة لرفع ما تراكم (لا يفعل شيئًا إن لم يُربط الهاتف بالخادم)
         com.meterproof.app.sync.SyncManager.syncAsync(this)
+        if (settings.minimalUiActive != builtMinimal) recreate()
     }
 
     override fun onPause() {
@@ -357,6 +359,26 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setBackgroundColor(cBg)
             setPadding(dp(16), dp(4), dp(16), dp(32))
+        }
+
+        // واجهة العامل المبسّطة (يفعّلها المدير): الإعداد الأول (أذونات) والجلسة والحالة فقط.
+        // لا يُحذف شيء: بقية الأقسام تُبنى كما هي وتعود كاملة عند إلغاء الوضع من اللوحة.
+        builtMinimal = settings.minimalUiActive
+        if (builtMinimal && cards.size == NavPages.SECTIONS.size) {
+            val keep = listOf(NavPages.Section.HEADER, NavPages.Section.SETUP, NavPages.Section.SESSION)
+            val page = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                setBackgroundColor(cBg)
+                setPadding(dp(16), dp(4), dp(16), dp(32))
+            }
+            keep.forEach { page.addView(cards[NavPages.SECTIONS.indexOf(it)]) }
+            setContentView(android.widget.ScrollView(this).apply {
+                setBackgroundColor(cBg)
+                addView(page)
+            })
+            Ui.apply(this)
+            return
         }
 
         val assignment = NavPages.assign(cards.size)

@@ -13,7 +13,8 @@ class RemoteConfig(
     val syncIntervalSeconds: Int? = null,
     val photoOnStop: Boolean? = null,
     val paused: Boolean? = null,
-    val privacyMode: String? = null
+    val privacyMode: String? = null,
+    val workerMinimal: Boolean? = null
 ) {
     companion object {
         const val DEFAULT_SYNC_SECONDS = 300
@@ -47,7 +48,8 @@ class RemoteConfig(
                 syncIntervalSeconds = int(m["syncIntervalSeconds"], 30, 3600),
                 photoOnStop = bool(m["photoOnStop"]),
                 paused = bool(m["paused"]),
-                privacyMode = if (pm == "FACES" || pm == "FULL") pm else null
+                privacyMode = if (pm == "FACES" || pm == "FULL") pm else null,
+                workerMinimal = bool(m["workerMinimal"])
             )
         }
     }

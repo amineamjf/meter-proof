@@ -279,7 +279,7 @@ function cleanConfig(c: unknown): Record<string, unknown> | null {
     if (typeof v !== "number" || !Number.isInteger(v) || v < lo || v > hi) return null;
     out[k] = v;
   }
-  for (const k of ["photoOnStop", "paused", "sessionWanted"]) {
+  for (const k of ["photoOnStop", "paused", "sessionWanted", "workerMinimal"]) {
     if (!(k in src)) continue;
     if (typeof src[k] !== "boolean") return null;
     out[k] = src[k];

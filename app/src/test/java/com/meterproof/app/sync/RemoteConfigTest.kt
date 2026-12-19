@@ -84,4 +84,12 @@ class RemoteConfigTest {
         assertNull(c.paused)
         assertNull(c.privacyMode)
     }
+
+    @Test
+    fun worker_minimal_accepts_only_boolean() {
+        assertEquals(true, RemoteConfig.sanitize(mapOf("workerMinimal" to true), 2, 30).workerMinimal)
+        assertEquals(false, RemoteConfig.sanitize(mapOf("workerMinimal" to false), 2, 30).workerMinimal)
+        assertNull(RemoteConfig.sanitize(mapOf("workerMinimal" to "true"), 2, 30).workerMinimal)
+        assertNull(RemoteConfig.sanitize(mapOf("workerMinimal" to 1), 2, 30).workerMinimal)
+    }
 }

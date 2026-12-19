@@ -195,7 +195,7 @@ object Exporter {
     }
 
     /** يكتب ملفًا داخل Download/<relDir>. أندرويد 10+ عبر MediaStore (دون صلاحيات)، وأقدم عبر الملفات. */
-    private fun write(
+    internal fun write(
         context: Context,
         relDir: String,
         name: String,

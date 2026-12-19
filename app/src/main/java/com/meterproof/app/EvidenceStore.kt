@@ -293,6 +293,28 @@ class EvidenceStore(context: Context) {
     /** ملف الأحداث الخام (للتصدير). قد لا يكون موجودًا. */
     fun eventsFileRaw(): File = eventsFile
 
+    /**
+     * يحذف أول [bytes] بايت من مسار GPS (ما صُدِّر)، ويُبقي ما أُضيف بعده. لا يمس الصور ولا السجلات ولا الأحداث.
+     * تُستدعى والجلسة متوقفة. تعيد false إن كان الملف أقصر مما صُدِّر (لا يُمسح شيء).
+     */
+    @Synchronized
+    fun dropTrackPrefix(bytes: Long): Boolean {
+        if (bytes <= 0 || !trackFile.exists() || trackFile.length() < bytes) return false
+        val tmp = File(root, "track.jsonl.tmp")
+        trackFile.inputStream().use { ins ->
+            var left = bytes
+            while (left > 0) {
+                val s = ins.skip(left)
+                if (s <= 0) return false
+                left -= s
+            }
+            tmp.outputStream().use { ins.copyTo(it) }
+        }
+        tmp.copyTo(trackFile, overwrite = true)
+        tmp.delete()
+        return true
+    }
+
     /** نقاط مسار GPS الصالحة بالترتيب الزمني. */
     @Synchronized
     fun trackPoints(): List<GeoPoint> {

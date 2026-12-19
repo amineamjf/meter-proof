@@ -277,7 +277,12 @@ class CaptureService : LifecycleService() {
     }
 
     private fun newTracker(): MotionTracker = MotionTracker(
-        MotionTracker.Config(stopAfterMs = settings.stopAfterSeconds.coerceIn(10, 600) * 1000L),
+        // كثافة قصوى: نقطة كل ثانيتين أو 3 أمتار أثناء الحركة (القيم الافتراضية 20 ث / 12 م)
+        MotionTracker.Config(
+            stopAfterMs = settings.stopAfterSeconds.coerceIn(10, 600) * 1000L,
+            recordIntervalMs = 2_000L,
+            recordDistanceM = 3.0
+        ),
         trackerSink
     )
 
@@ -991,7 +996,7 @@ class CaptureService : LifecycleService() {
             return
         }
         val lm = getSystemService(LocationManager::class.java)
-        val interval = if (gpsFast) 5_000L else 30_000L
+        val interval = if (gpsFast) 1_000L else 15_000L
         // نسجّل المستمع على كل مزوّد موجود في الجهاز حتى لو كان مغلقًا الآن: أندرويد يبدأ التسليم
         // تلقائيًا حين يُفعَّل. فحص isProviderEnabled السابق كان يترك المستمع بلا GPS إن فُعّل بعد بدء الجلسة.
         var registered = 0

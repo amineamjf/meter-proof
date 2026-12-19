@@ -134,4 +134,43 @@ class Settings(context: Context) {
     var calibResult: String
         get() = sp.getString("calibResult", "") ?: ""
         set(v) = sp.edit().putString("calibResult", v).apply()
+
+    // ---------------------------------------------------------------- المزامنة مع الخادم (لوحة المدير)
+
+    /** رمز الجهاز بعد التفعيل (فارغ = غير مربوط). يُصفَّر إن رفضه الخادم. */
+    var syncToken: String
+        get() = sp.getString("syncToken", "") ?: ""
+        set(v) = sp.edit().putString("syncToken", v).apply()
+
+    /** مواضع البايت المرفوعة من الملفات الملحقة (المسار، الأحداث، السجلات) */
+    var syncTrackOffset: Long
+        get() = sp.getLong("syncTrackOff", 0L)
+        set(v) = sp.edit().putLong("syncTrackOff", v).apply()
+
+    var syncEventsOffset: Long
+        get() = sp.getLong("syncEventsOff", 0L)
+        set(v) = sp.edit().putLong("syncEventsOff", v).apply()
+
+    var syncRecordsOffset: Long
+        get() = sp.getLong("syncRecordsOff", 0L)
+        set(v) = sp.edit().putLong("syncRecordsOff", v).apply()
+
+    /** رقم نسخة الإعدادات التي طبّقها الجهاز من المدير */
+    var syncCfgVersion: Int
+        get() = sp.getInt("syncCfgV", 0)
+        set(v) = sp.edit().putInt("syncCfgV", v).apply()
+
+    /** الفاصل بين محاولات الرفع أثناء الجلسة (بالثواني) */
+    var syncIntervalSeconds: Int
+        get() = sp.getInt("syncInterval", 300)
+        set(v) = sp.edit().putInt("syncInterval", v).apply()
+
+    var lastSyncAt: Long
+        get() = sp.getLong("lastSyncAt", 0L)
+        set(v) = sp.edit().putLong("lastSyncAt", v).apply()
+
+    /** نتيجة آخر محاولة للعرض: OK / OFFLINE / UNAUTHORIZED / ERROR */
+    var lastSyncResult: String
+        get() = sp.getString("lastSyncResult", "") ?: ""
+        set(v) = sp.edit().putString("lastSyncResult", v).apply()
 }

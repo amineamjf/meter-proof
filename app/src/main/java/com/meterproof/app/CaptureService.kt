@@ -41,6 +41,7 @@ import com.meterproof.app.privacy.GateEventLog
 import com.meterproof.app.privacy.InvoiceDetail
 import com.meterproof.app.privacy.PrivacyGate
 import com.meterproof.app.privacy.PrivacyTier
+import com.meterproof.app.sync.SyncManager
 import java.io.ByteArrayOutputStream
 import java.util.Calendar
 import java.util.concurrent.Executors
@@ -132,6 +133,15 @@ class CaptureService : LifecycleService() {
 
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** رفع دوري للمسار والأحداث إلى الخادم أثناء الجلسة (لا يفعل شيئًا إن لم يُربط الهاتف). */
+    private val syncTick = object : Runnable {
+        override fun run() {
+            if (!settings.active) return
+            SyncManager.syncAsync(applicationContext)
+            mainHandler.postDelayed(this, settings.syncIntervalSeconds.coerceIn(30, 3600) * 1000L)
+        }
+    }
 
     private var capturing = false
 
@@ -432,6 +442,8 @@ class CaptureService : LifecycleService() {
                 if (autoTimeOff()) logTamper("AUTO_TIME_OFF")
                 startLocationUpdates()
                 scheduleNext()
+                mainHandler.removeCallbacks(syncTick)
+                mainHandler.postDelayed(syncTick, 15_000L)
                 // لو أُعيد تشغيل الخدمة بعد نهاية الدوام تُغلق فورًا بدل أن تبقى حتى الغد
                 if (!endShiftIfOver()) scheduleShiftEnd()
             }
@@ -440,6 +452,7 @@ class CaptureService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(syncTick)
         stopLocationUpdates()
         stopMotionSensor()
         releaseWakeLock()
@@ -1131,6 +1144,12 @@ class CaptureService : LifecycleService() {
         settings.motionState = "idle"
         stopMotionSensor()
         if (wasActive) logEvent("SESSION_STOP", if (reason.isEmpty()) "" else "reason=$reason")
+        mainHandler.removeCallbacks(syncTick)
+        if (wasActive) {
+            // محاولة رفع أخيرة بعد ثوانٍ (ليُكتب حدث الإيقاف أولًا). إن فشلت يُرفع الباقي في المحاولة التالية.
+            val app = applicationContext
+            mainHandler.postDelayed({ SyncManager.syncAsync(app) }, 3_000L)
+        }
         stopLocationUpdates()
         releaseCamera()
         stopForegroundAndSelf()

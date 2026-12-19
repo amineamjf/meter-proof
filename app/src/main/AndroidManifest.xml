@@ -94,6 +94,10 @@
             android:name=".Map3dActivity"
             android:exported="false"
             android:label="الخارطة" />
+        <activity
+            android:name=".SyncActivity"
+            android:exported="false"
+            android:label="الربط بالخادم" />
 
         <service
             android:name=".CaptureService"

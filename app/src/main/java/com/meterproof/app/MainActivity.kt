@@ -100,6 +100,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         uiHandler.post(ticker)
+        // فتح التطبيق فرصة لرفع ما تراكم (لا يفعل شيئًا إن لم يُربط الهاتف بالخادم)
+        com.meterproof.app.sync.SyncManager.syncAsync(this)
     }
 
     override fun onPause() {
@@ -208,6 +210,9 @@ class MainActivity : Activity() {
         col.addView(button("منح الصلاحيات", Ui.Kind.TONAL, Ui.Icon.SHIELD) { requestBase() })
         col.addView(button("استثناء البطارية", Ui.Kind.TONAL, Ui.Icon.BATTERY) { openBatteryExemption() })
         col.addView(button("التشغيل التلقائي (شاومي) / إعدادات التطبيق", Ui.Kind.TONAL, Ui.Icon.SETTINGS) { openAutostart() })
+        col.addView(button("الربط بالخادم (لوحة المدير)", Ui.Kind.TONAL, Ui.Icon.WEB) {
+            startActivity(Intent(this, SyncActivity::class.java))
+        })
 
         col.addView(label("المجال العشوائي وساعات الدوام", true))
         col.addView(label("الحد الأدنى بين صورتين (دقائق)"))

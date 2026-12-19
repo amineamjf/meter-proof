@@ -271,18 +271,20 @@ object RouteExport {
         val tmp = File(context.cacheDir, "route_$stamp.mp4")
         try {
             progress("جارٍ رسم الخارطة…")
-            scene = try {
+            val sc1 = try {
                 Scene(context, plan)
             } catch (e: OutOfMemoryError) {
                 return Result(false, "الذاكرة لا تكفي لرسم الصورة")
             }
-            if (scene.idx.isEmpty()) return Result(false, "لا توجد نقاط مسار صالحة")
+            scene = sc1
+            if (sc1.idx.isEmpty()) return Result(false, "لا توجد نقاط مسار صالحة")
+            val tiles = sc1.outcome
 
             // الصورة: المسار كله
-            scene.advanceTo(scene.idx.size)
-            val still = Bitmap.createBitmap(scene.w, scene.h, Bitmap.Config.ARGB_8888)
+            sc1.advanceTo(sc1.idx.size)
+            val still = Bitmap.createBitmap(sc1.w, sc1.h, Bitmap.Config.ARGB_8888)
             try {
-                scene.compose(Canvas(still), scene.idx.size)
+                sc1.compose(Canvas(still), sc1.idx.size)
                 Exporter.write(context, dir, "route.png", "image/png") { out ->
                     still.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
@@ -301,9 +303,10 @@ object RouteExport {
 
             // الفيديو
             val videoOk = try {
-                scene.release()
-                scene = Scene(context, plan)
-                encode(scene, tmp, progress)
+                sc1.release()
+                val sc2 = Scene(context, plan)
+                scene = sc2
+                encode(sc2, tmp, progress)
                 Exporter.write(context, dir, "route.mp4", "video/mp4") { out ->
                     tmp.inputStream().use { it.copyTo(out) }
                 }
@@ -312,7 +315,6 @@ object RouteExport {
                 false
             }
 
-            val tiles = scene.outcome
             val note = if (tiles.complete) "" else
                 "\nملاحظة: بعض بلاطات الخارطة غير محمّلة على الهاتف فظهرت أقل وضوحًا (حمّل الخارطة عند توفر إنترنت وأعد التصدير)."
             val vtxt = if (videoOk) "" else "\nتعذر إنتاج الفيديو على هذا الهاتف؛ الصورة والنقاط صُدّرت."

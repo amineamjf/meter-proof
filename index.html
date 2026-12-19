@@ -517,8 +517,11 @@ function configForm(d){
   var pos = h('select', {id:'cfg_pos'}, h('option', {value:'', text:'بلا تغيير'}), h('option', {value:'true', text:'مفعّلة'}), h('option', {value:'false', text:'معطّلة'}));
   if (cfg.photoOnStop === true) pos.value = 'true'; else if (cfg.photoOnStop === false) pos.value = 'false';
   box.appendChild(h('label', {for:'cfg_pos', text:'صورة تلقائية عند التوقف الطويل'})); box.appendChild(pos);
+  var wm = h('select', {id:'cfg_wm'}, h('option', {value:'', text:'بلا تغيير'}), h('option', {value:'true', text:'مبسّطة: أذونات وبدء/إيقاف فقط'}), h('option', {value:'false', text:'كاملة'}));
+  if (cfg.workerMinimal === true) wm.value = 'true'; else if (cfg.workerMinimal === false) wm.value = 'false';
+  box.appendChild(h('label', {for:'cfg_wm', text:'واجهة العامل على الهاتف'})); box.appendChild(wm);
 
-  [pause, priv, pos].forEach(function(s){ s.addEventListener('change', function(){ cfgDirty = true; }); });
+  [pause, priv, pos, wm].forEach(function(s){ s.addEventListener('change', function(){ cfgDirty = true; }); });
   var msg = h('div', {class:'note', role:'status'});
   var save = h('button', {class:'btn primary', type:'button'}, 'حفظ وإرسال للهاتف');
   save.addEventListener('click', function(){
@@ -533,6 +536,7 @@ function configForm(d){
     if (pause.value) patch.paused = pause.value === 'true';
     if (priv.value) patch.privacyMode = priv.value;
     if (pos.value) patch.photoOnStop = pos.value === 'true';
+    if (wm.value) patch.workerMinimal = wm.value === 'true';
     if (!Object.keys(patch).length){ msg.className = 'note'; msg.textContent = 'لم تغيّر شيئًا.'; return; }
     save.disabled = true;
     api('/admin/set-config', 'POST', {device:d.id, config:patch}).then(function(j){

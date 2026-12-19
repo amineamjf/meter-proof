@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لوحة متابعة MeterProof</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:#f3f5f7; --panel:#ffffff; --line:#dde2e8; --fg:#17202a; --muted:#5d6b7a;
+  --accent:#0a6e5c; --accent-fg:#ffffff; --danger:#b3261e;
+  --live:#1a8f4c; --idle:#2f6fb5; --warn:#c77700; --lost:#c0392b; --off:#7a8794; --new:#8e6bbf;
+  --font:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#10161c; --panel:#18212a; --line:#2a3642; --fg:#e8edf2; --muted:#93a1ae;
+    --accent:#35b89c; --accent-fg:#06231c; --danger:#ff7b72;
+    --live:#3ecf7a; --idle:#5aa2ee; --warn:#f0a53a; --lost:#ff6b5b; --off:#8a97a4; --new:#b28ae6; color-scheme:dark; }
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 var(--font)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 12px;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
+.btn.danger{color:var(--danger)}
+.btn:disabled{opacity:.5;cursor:default}
+input,select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 10px;width:100%}
+input:focus-visible,select:focus-visible,.btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+label{display:block;color:var(--muted);font-size:12px;margin:10px 0 3px}
+
+/* ---- الدخول */
+#login{min-height:100%;display:grid;place-items:center;padding:24px}
+#login form{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px;width:min(380px,100%)}
+#login h1{font-size:20px;margin:0 0 4px}
+#login p{margin:0 0 14px;color:var(--muted)}
+#login .err{color:var(--danger);min-height:20px;margin:8px 0 0}
+.chk{display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--muted)}
+.chk input{width:auto}
+
+/* ---- التطبيق */
+#app{height:100%;display:grid;grid-template-rows:auto 1fr}
+header{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0;margin-inline-end:auto}
+.counts{display:flex;gap:8px;flex-wrap:wrap}
+.pill{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:12px;background:var(--bg)}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:var(--off)}
+.dot.live{background:var(--live)} .dot.idle{background:var(--idle)} .dot.warn{background:var(--warn)}
+.dot.lost{background:var(--lost)} .dot.off{background:var(--off)} .dot.new{background:var(--new)}
+main{display:grid;grid-template-columns:380px minmax(0,1fr);min-height:0}
+aside{background:var(--panel);border-inline-end:1px solid var(--line);overflow:auto;min-height:0;padding:12px 14px}
+#mapwrap{position:relative;min-height:0}
+#map{position:absolute;inset:0}
+#mapmsg{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);padding:20px;text-align:center}
+.mapbtns{position:absolute;top:10px;inset-inline-start:10px;display:flex;gap:6px;z-index:2;flex-wrap:wrap}
+.mapbtns .btn{box-shadow:0 1px 4px rgba(0,0,0,.25)}
+
+.tools{display:flex;gap:8px;margin-bottom:10px}
+.list{display:flex;flex-direction:column;gap:6px}
+.row{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;text-align:start;width:100%;
+  background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+.row:hover,.row.sel{border-color:var(--accent)}
+.row .nm{font-weight:600;overflow-wrap:anywhere;unicode-bidi:plaintext}
+.row .sub{color:var(--muted);font-size:12px}
+.row .code{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;direction:ltr;display:inline-block;color:var(--fg)}
+.bat{font-size:12px;color:var(--muted);direction:ltr}
+.bat.low{color:var(--lost);font-weight:600}
+.empty{color:var(--muted);padding:18px 4px}
+
+.sect{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+.sect h3{font-size:13px;margin:0 0 6px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:13px}
+.kv dt{color:var(--muted)} .kv dd{margin:0;overflow-wrap:anywhere}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ev{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;border-bottom:1px solid var(--line);padding:5px 0}
+.ev time{color:var(--muted);direction:ltr}
+.note{font-size:12px;color:var(--muted);margin:6px 0 0}
+.ok{color:var(--live)} .bad{color:var(--danger)}
+.codebox{background:var(--bg);border:1px dashed var(--accent);border-radius:10px;padding:14px;text-align:center;margin-top:10px}
+.codebox b{display:block;font:600 26px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;direction:ltr;margin:4px 0}
+.mk{width:26px;height:26px;border-radius:50%;border:3px solid #fff;color:#fff;font-weight:600;font-size:12px;
+  display:grid;place-items:center;box-shadow:0 1px 5px rgba(0,0,0,.5);cursor:pointer}
+.mk.live{background:#1a8f4c}.mk.idle{background:#2f6fb5}.mk.warn{background:#c77700}
+.mk.lost{background:#c0392b}.mk.off{background:#7a8794}.mk.new{background:#8e6bbf}
+
+@media (max-width:820px){
+  #app{height:auto;min-height:100%}
+  main{grid-template-columns:1fr;grid-template-rows:46vh auto}
+  #mapwrap{order:-1}
+  aside{border-inline-end:0;border-top:1px solid var(--line)}
+}
+</style>
+</head>
+<body>
+
+<section id="login" hidden>
+  <form id="loginForm" autocomplete="off">
+    <h1>لوحة متابعة MeterProof</h1>
+    <p>أدخل مفتاح المدير للدخول.</p>
+    <label for="keyInput">مفتاح المدير</label>
+    <input id="keyInput" type="password" dir="ltr" spellcheck="false" autocomplete="off" required>
+    <label class="chk"><input id="remember" type="checkbox"> تذكّر المفتاح على هذا الجهاز</label>
+    <button class="btn primary" style="width:100%;margin-top:14px" type="submit">دخول</button>
+    <div class="err" id="loginErr" role="alert"></div>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <header>
+    <h1>لوحة متابعة MeterProof</h1>
+    <div class="counts" id="counts"></div>
+    <button class="btn" id="refreshBtn" type="button">تحديث</button>
+    <button class="btn" id="logoutBtn" type="button">خروج</button>
+  </header>
+  <main>
+    <aside id="side"></aside>
+    <div id="mapwrap">
+      <div id="map"></div>
+      <div id="mapmsg" hidden></div>
+      <div class="mapbtns">
+        <button class="btn" id="layerBtn" type="button">قمر صناعي / مخطط</button>
+        <button class="btn" id="tiltBtn" type="button">إمالة 3D</button>
+        <button class="btn" id="northBtn" type="button">الشمال</button>
+        <button class="btn" id="fitBtn" type="button">كل العمال</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+(function(){
+'use strict';
+
+var API = 'https://asmiztrqztaqaxmgsxwf.supabase.co/functions/v1/mp-api';
+var ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+var CARTO = 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+var REFRESH_MS = 30000;
+var DEFAULTS = {minMinutes:2, maxMinutes:30, startHour:7, endHour:18, stopAfterSeconds:30, syncIntervalSeconds:300};
+
+var KEY = '';
+var devices = [];
+var selectedId = null;
+var dayStr = '';
+var detail = {track:[], events:[], records:[], more:false};
+var map = null, mapReady = false, markers = {}, satellite = true, tilted = false;
+var timer = null, fittedOnce = false;
+// حالات الواجهة التي لا يجوز أن يمسحها التحديث الدوري: نموذج إضافة عامل، تعديل غير محفوظ، رمز تفعيل معروض
+var addMode = false, cfgDirty = false, shownCode = null;
+
+// ---------------------------------------------------------------- أدوات
+function $(id){ return document.getElementById(id); }
+
+function h(tag, props){
+  var el = document.createElement(tag);
+  if (props) for (var k in props){
+    if (k === 'class') el.className = props[k];
+    else if (k === 'text') el.textContent = props[k];
+    else if (k.slice(0,2) === 'on') el.addEventListener(k.slice(2), props[k]);
+    else el.setAttribute(k, props[k]);
+  }
+  for (var i = 2; i < arguments.length; i++){
+    var c = arguments[i];
+    if (c == null || c === false) continue;
+    el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return el;
+}
+
+function pad(n){ return n < 10 ? '0' + n : '' + n; }
+function todayStr(){ var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()); }
+function fmtTime(iso){ if (!iso) return '—'; var d = new Date(iso); return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
+function fmtDateTime(iso){ if (!iso) return '—'; var d = new Date(iso); return pad(d.getDate()) + '/' + pad(d.getMonth()+1) + ' ' + fmtTime(iso); }
+
+function rel(iso){
+  if (!iso) return 'لم يظهر بعد';
+  var s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 90) return 'الآن';
+  var m = Math.round(s / 60);
+  if (m < 60) return 'منذ ' + m + ' د';
+  var hr = Math.floor(m / 60);
+  if (hr < 24) return 'منذ ' + hr + ' س ' + (m % 60) + ' د';
+  return 'منذ ' + Math.floor(hr / 24) + ' يوم';
+}
+
+function km(points){
+  var d = 0;
+  for (var i = 1; i < points.length; i++){
+    var a = points[i-1], b = points[i];
+    var R = 6371, dLat = (b.lat-a.lat)*Math.PI/180, dLon = (b.lon-a.lon)*Math.PI/180;
+    var x = Math.sin(dLat/2)*Math.sin(dLat/2) + Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
+    d += 2*R*Math.asin(Math.sqrt(x));
+  }
+  return d;
+}
+
+// ---------------------------------------------------------------- حالة العامل
+function statusOf(d){
+  if (!d.bound) return {k:'new', t:'لم يُفعَّل بعد'};
+  if (d.status === 'suspended') return {k:'off', t:'موقوف'};
+  var ago = d.last_seen_at ? Date.now() - new Date(d.last_seen_at).getTime() : Infinity;
+  if (ago < 10*60e3) return d.session_active ? {k:'live', t:'يعمل'} : {k:'idle', t:'متصل بلا جلسة'};
+  if (d.session_active === true){
+    return ago < 60*60e3 ? {k:'warn', t:'صامت ' + rel(d.last_seen_at)} : {k:'lost', t:'انقطعت الإشارة'};
+  }
+  return {k:'off', t:'غير نشط'};
+}
+
+var EVENT_AR = {
+  SESSION_START:'بدء الجلسة', SESSION_STOP:'إيقاف الجلسة', STOP_START:'بداية توقف', STOP_END:'نهاية توقف',
+  TAMPER:'مؤشر تلاعب', PHOTO_DELETED:'حذف صورة', DELIVERY_DETECTED:'قرينة تسليم فاتورة',
+  DELIVERY_UNCERTAIN:'قرينة تسليم غير مؤكدة'
+};
+var TAMPER_AR = {MOCK_LOCATION:'موقع وهمي', CLOCK_JUMP:'تغيير ساعة الجهاز', AUTO_TIME_OFF:'إيقاف الوقت التلقائي', STALE_LOCATION:'موقع قديم'};
+
+// ---------------------------------------------------------------- الشبكة
+function api(path, method, body){
+  var opt = {method: method || 'GET', headers: {'Authorization': 'Bearer ' + KEY}};
+  if (body !== undefined){ opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  return fetch(API + path, opt).then(function(r){
+    return r.json().catch(function(){ return {}; }).then(function(j){
+      if (r.status === 401){ var e = new Error('unauthorized'); e.code = 401; throw e; }
+      if (r.status === 429){ throw new Error('طلبات كثيرة، انتظر قليلًا ثم أعد المحاولة'); }
+      if (!r.ok){ throw new Error(errText(j.error)); }
+      return j;
+    });
+  });
+}
+function errText(c){
+  return ({name_required:'أدخل الاسم', bad_config:'قيمة إعداد خارج المدى المسموح', min_gt_max:'الحد الأدنى أكبر من الأقصى',
+    not_found:'غير موجود', server_error:'خطأ في الخادم'})[c] || ('تعذّر التنفيذ' + (c ? ' (' + c + ')' : ''));
+}
+
+function showErr(msg){
+  var el = $('toast');
+  if (!el){ el = h('div', {id:'toast', role:'alert', style:'position:fixed;bottom:14px;inset-inline:14px;max-width:520px;margin-inline:auto;background:var(--danger);color:#fff;padding:10px 14px;border-radius:10px;z-index:50'}); document.body.appendChild(el); }
+  el.textContent = msg; el.hidden = false;
+  clearTimeout(showErr.t); showErr.t = setTimeout(function(){ el.hidden = true; }, 5000);
+}
+function onFail(e){
+  if (e && e.code === 401){ logout('المفتاح غير صحيح أو أُلغي'); return; }
+  showErr(e && e.message ? e.message : 'تعذّر الاتصال بالخادم');
+}
+
+// ---------------------------------------------------------------- الدخول
+function logout(msg){
+  KEY = '';
+  try { sessionStorage.removeItem('mpk'); localStorage.removeItem('mpk'); } catch(e){}
+  clearInterval(timer);
+  $('app').hidden = true; $('login').hidden = false;
+  $('loginErr').textContent = msg || '';
+}
+function enter(){
+  $('login').hidden = true; $('app').hidden = false;
+  dayStr = todayStr();
+  initMap();
+  loadDevices(true);
+  clearInterval(timer);
+  timer = setInterval(function(){ loadDevices(false); if (selectedId && dayStr === todayStr()) loadDetail(false); }, REFRESH_MS);
+}
+
+$('loginForm').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  var k = $('keyInput').value.trim();
+  if (!k) return;
+  KEY = k; $('loginErr').textContent = '';
+  api('/admin/devices').then(function(j){
+    try {
+      if ($('remember').checked) localStorage.setItem('mpk', k); else sessionStorage.setItem('mpk', k);
+    } catch(e){}
+    $('keyInput').value = '';
+    devices = j.devices || [];
+    enter();
+  }).catch(function(e){
+    KEY = '';
+    $('loginErr').textContent = e && e.code === 401 ? 'المفتاح غير صحيح' : (e.message || 'تعذّر الاتصال بالخادم');
+  });
+});
+$('logoutBtn').addEventListener('click', function(){ logout(''); });
+$('refreshBtn').addEventListener('click', function(){ loadDevices(false); if (selectedId) loadDetail(false); });
+
+// ---------------------------------------------------------------- القائمة
+function loadDevices(first){
+  return api('/admin/devices').then(function(j){
+    devices = j.devices || [];
+    renderCounts(); softRender(); renderMarkers();
+    if (first && !fittedOnce) fitAll();
+  }).catch(onFail);
+}
+
+/** إعادة رسم الشريط الجانبي من التحديث الدوري، دون مسح ما يكتبه المدير أو رمز معروض. */
+function softRender(){
+  if (addMode || cfgDirty) return;
+  var side = $('side'); var keep = side.scrollTop;
+  renderSide(); side.scrollTop = keep;
+}
+
+function renderCounts(){
+  var c = {live:0, idle:0, warn:0, lost:0, off:0, 'new':0};
+  devices.forEach(function(d){ c[statusOf(d).k]++; });
+  var box = $('counts'); box.textContent = '';
+  [['live','يعمل'],['warn','صامت'],['lost','منقطع'],['idle','بلا جلسة'],['new','غير مفعّل']].forEach(function(p){
+    if (c[p[0]] > 0 || p[0] === 'live') box.appendChild(h('span', {class:'pill'}, h('span', {class:'dot ' + p[0]}), p[1] + ' ' + c[p[0]]));
+  });
+  box.appendChild(h('span', {class:'pill'}, 'الكل ' + devices.length));
+}
+
+var filterText = '';
+
+function renderSide(){
+  var side = $('side'); side.textContent = '';
+  if (selectedId){ renderDetail(side); return; }
+
+  var search = h('input', {type:'search', placeholder:'بحث بالاسم', value:filterText, 'aria-label':'بحث بالاسم'});
+  search.addEventListener('input', function(){ filterText = search.value; renderList(listEl); });
+  side.appendChild(h('div', {class:'tools'}, search, h('button', {class:'btn primary', type:'button', onclick:addWorkerForm}, '+ عامل')));
+  var listEl = h('div', {class:'list', id:'list'});
+  side.appendChild(listEl);
+  renderList(listEl);
+}
+
+function renderList(listEl){
+  listEl.textContent = '';
+  var q = filterText.trim().toLowerCase();
+  var order = {lost:0, warn:1, live:2, idle:3, 'new':4, off:5};
+  var shown = devices.filter(function(d){ return !q || String(d.worker_name).toLowerCase().indexOf(q) >= 0; })
+    .sort(function(a,b){ return order[statusOf(a).k] - order[statusOf(b).k] || String(a.worker_name).localeCompare(String(b.worker_name), 'ar'); });
+  if (!shown.length){
+    listEl.appendChild(h('div', {class:'empty', text: devices.length ? 'لا نتائج.' : 'لا يوجد عمال بعد. اضغط «+ عامل» لإضافة أول عامل.'}));
+    return;
+  }
+  shown.forEach(function(d){
+    var st = statusOf(d);
+    var sub = d.bound ? (st.t + ' · ' + rel(d.last_seen_at)) : 'رمز التفعيل: ';
+    var subEl = h('div', {class:'sub'}, sub);
+    if (!d.bound && d.activation_code) subEl.appendChild(h('span', {class:'code', text:d.activation_code}));
+    var bat = h('span', {class:'bat' + (d.battery != null && d.battery <= 20 ? ' low' : ''), text: d.battery != null ? d.battery + '%' : ''});
+    listEl.appendChild(h('button', {class:'row', type:'button', onclick:function(){ select(d.id); }},
+      h('span', {class:'dot ' + st.k}), h('div', null, h('div', {class:'nm', text:d.worker_name}), subEl), bat));
+  });
+}
+
+function select(id){
+  selectedId = id; detail = {track:[], events:[], records:[], more:false};
+  addMode = false; cfgDirty = false; shownCode = null;
+  dayStr = todayStr();
+  renderSide(); loadDetail(true);
+  var d = byId(id); if (d && d.last_lat != null && mapReady) map.easeTo({center:[d.last_lon, d.last_lat], zoom:Math.max(map.getZoom(), 15)});
+}
+function byId(id){ for (var i = 0; i < devices.length; i++) if (devices[i].id === id) return devices[i]; return null; }
+function back(){ selectedId = null; addMode = false; cfgDirty = false; shownCode = null; clearTrack(); renderSide(); }
+
+// ---------------------------------------------------------------- إضافة عامل
+function addWorkerForm(){
+  addMode = true;
+  var side = $('side'); side.textContent = '';
+  var nameIn = h('input', {type:'text', maxlength:'80', placeholder:'اسم العامل', 'aria-label':'اسم العامل'});
+  var out = h('div');
+  var go = h('button', {class:'btn primary', type:'button'}, 'إنشاء');
+  go.addEventListener('click', function(){
+    var nm = nameIn.value.trim(); if (!nm) { nameIn.focus(); return; }
+    go.disabled = true;
+    api('/admin/create-device', 'POST', {worker_name:nm}).then(function(j){
+      out.textContent = '';
+      out.appendChild(h('div', {class:'codebox'}, 'رمز التفعيل لـ ' + j.device.worker_name,
+        h('b', {text:j.device.activation_code}),
+        h('div', {class:'note', text:'أدخله مرة واحدة في التطبيق: الإعداد الأول ← الربط بالخادم. يعمل لهاتف واحد فقط.'})));
+      nameIn.value = ''; go.disabled = false; loadDevices(false);
+    }).catch(function(e){ go.disabled = false; onFail(e); });
+  });
+  side.appendChild(h('div', {class:'tools'}, h('button', {class:'btn', type:'button', onclick:back}, '← رجوع')));
+  side.appendChild(h('h3', {text:'عامل جديد'}));
+  side.appendChild(nameIn); side.appendChild(h('div', {class:'acts'}, go)); side.appendChild(out);
+  nameIn.focus();
+}
+
+// ---------------------------------------------------------------- تفاصيل العامل
+function dayRange(){
+  var p = dayStr.split('-'); var a = new Date(+p[0], +p[1]-1, +p[2], 0, 0, 0);
+  var b = new Date(a.getTime()); b.setDate(b.getDate() + 1);
+  return [a.toISOString(), b.toISOString()];
+}
+
+function fetchAll(kind, id, from, to){
+  var acc = [], pages = 0;
+  function page(f){
+    return api('/admin/' + kind + '?device=' + encodeURIComponent(id) + '&from=' + encodeURIComponent(f) + '&to=' + encodeURIComponent(to)).then(function(j){
+      var rows = j.rows || []; acc = acc.concat(rows); pages++;
+      if (j.more && rows.length && pages < 10){
+        return page(new Date(new Date(rows[rows.length-1].t).getTime() + 1).toISOString());
+      }
+      return {rows:acc, more: !!j.more};
+    });
+  }
+  return page(from);
+}
+
+function loadDetail(first){
+  var id = selectedId; if (!id) return;
+  var r = dayRange();
+  Promise.all([fetchAll('track', id, r[0], r[1]), fetchAll('events', id, r[0], r[1]), fetchAll('records', id, r[0], r[1])])
+    .then(function(res){
+      if (id !== selectedId) return;
+      detail = {track:res[0].rows, events:res[1].rows, records:res[2].rows, more: res[0].more || res[1].more || res[2].more};
+      if (first){ cfgDirty = false; renderSide(); } else softRender();
+      drawTrack(first);
+    }).catch(onFail);
+}
+
+function renderDetail(side){
+  var d = byId(selectedId);
+  if (!d){ back(); return; }
+  var st = statusOf(d);
+  side.appendChild(h('div', {class:'tools'}, h('button', {class:'btn', type:'button', onclick:back}, '← كل العمال')));
+  side.appendChild(h('div', {style:'display:flex;gap:8px;align-items:center'}, h('span', {class:'dot ' + st.k}), h('h2', {style:'font-size:17px;margin:0;overflow-wrap:anywhere', text:d.worker_name})));
+
+  var kv = h('dl', {class:'kv', style:'margin-top:10px'});
+  function row(k, v){ kv.appendChild(h('dt', {text:k})); kv.appendChild(h('dd', {text:v})); }
+  row('الحالة', st.t);
+  if (d.bound){
+    row('آخر ظهور', rel(d.last_seen_at) + (d.last_seen_at ? ' (' + fmtDateTime(d.last_seen_at) + ')' : ''));
+    row('آخر موقع', d.last_fix_at ? rel(d.last_fix_at) + (d.last_acc != null ? ' · ±' + Math.round(d.last_acc) + ' م' : '') : 'لا يوجد');
+    row('البطارية', d.battery != null ? d.battery + '%' : '—');
+    row('الحركة', ({moving:'يتحرك', stopped:'متوقف', idle:'خارج الدوام / إيقاف مؤقت'})[d.motion_state] || '—');
+    row('الصور المحفوظة', d.photo_count != null ? String(d.photo_count) : '—');
+    row('نسخة التطبيق', d.app_version || '—');
+    if (d.last_error) row('آخر خطأ', d.last_error);
+  } else if (d.activation_code){
+    row('رمز التفعيل', d.activation_code);
+  }
+  side.appendChild(kv);
+
+  // اليوم
+  var s = h('div', {class:'sect'}); s.appendChild(h('h3', {text:'يوم العمل'}));
+  var dayIn = h('input', {type:'date', value:dayStr, 'aria-label':'اليوم'});
+  dayIn.addEventListener('change', function(){ if (dayIn.value){ dayStr = dayIn.value; loadDetail(true); } });
+  s.appendChild(dayIn);
+  var tr = detail.track, ev = detail.events, rc = detail.records;
+  var sum = h('dl', {class:'kv', style:'margin-top:8px'});
+  function srow(k, v){ sum.appendChild(h('dt', {text:k})); sum.appendChild(h('dd', {text:v})); }
+  srow('نقاط المسار', String(tr.length));
+  if (tr.length){ srow('من ... إلى', fmtTime(tr[0].t) + ' ... ' + fmtTime(tr[tr.length-1].t)); srow('المسافة التقريبية', km(tr).toFixed(1) + ' كم'); }
+  srow('صور اليوم', String(rc.length));
+  s.appendChild(sum);
+  if (detail.more) s.appendChild(h('div', {class:'note', text:'اليوم كبير: عُرض جزء من البيانات.'}));
+  side.appendChild(s);
+
+  // مؤشرات التلاعب
+  var tampers = ev.filter(function(e){ return e.type === 'TAMPER'; });
+  if (tampers.length){
+    var ts = h('div', {class:'sect'}); ts.appendChild(h('h3', {class:'bad', text:'مؤشرات تلاعب (' + tampers.length + ')'}));
+    tampers.slice(-10).forEach(function(e){ ts.appendChild(h('div', {class:'ev'}, h('time', {text:fmtTime(e.t)}), h('span', {text: TAMPER_AR[e.detail] || e.detail || 'تلاعب'}))); });
+    side.appendChild(ts);
+  }
+
+  // الأحداث
+  var es = h('div', {class:'sect'}); es.appendChild(h('h3', {text:'الأحداث (' + ev.length + ')'}));
+  if (!ev.length) es.appendChild(h('div', {class:'note', text:'لا أحداث في هذا اليوم.'}));
+  ev.slice(-40).reverse().forEach(function(e){
+    var label = EVENT_AR[e.type] || e.type;
+    var extra = e.type === 'TAMPER' ? '' : (e.detail ? ' · ' + e.detail : '');
+    es.appendChild(h('div', {class:'ev'}, h('time', {text:fmtTime(e.t)}), h('span', {text:label + extra})));
+  });
+  side.appendChild(es);
+
+  // الإعدادات عن بعد
+  side.appendChild(configForm(d));
+
+  // الإجراءات
+  var cs = h('div', {class:'sect'}); cs.appendChild(h('h3', {text:'إدارة الجهاز'}));
+  var acts = h('div', {class:'acts'});
+  acts.appendChild(h('button', {class:'btn', type:'button', onclick:function(){ rename(d); }}, 'تغيير الاسم'));
+  acts.appendChild(h('button', {class:'btn', type:'button', onclick:function(){ setStatus(d, d.status === 'suspended' ? 'active' : 'suspended'); }}, d.status === 'suspended' ? 'إعادة التفعيل' : 'إيقاف الجهاز'));
+  if (d.bound) acts.appendChild(h('button', {class:'btn danger', type:'button', onclick:function(){ resetDevice(d); }}, 'فك الربط (هاتف جديد)'));
+  cs.appendChild(acts);
+  var codeOut = h('div', {id:'codeOut'});
+  if (shownCode && shownCode.id === d.id){
+    codeOut.appendChild(h('div', {class:'codebox'}, 'رمز التفعيل الجديد', h('b', {text:shownCode.code}), h('div', {class:'note', text:'يعمل لهاتف واحد فقط.'})));
+  }
+  cs.appendChild(codeOut);
+  side.appendChild(cs);
+}
+
+function configForm(d){
+  var cfg = d.config || {};
+  var box = h('div', {class:'sect'}); box.appendChild(h('h3', {text:'إعدادات العامل عن بعد'}));
+  box.appendChild(h('div', {class:'note', text:'تصل الهاتف عند المزامنة التالية. الحقل الفارغ لا يغيّر شيئًا. لا يمكن بدء الجلسة عن بعد (قيد أندرويد): يبدؤها المشرف على الهاتف.'}));
+  var fields = [
+    ['minMinutes','أقل فاصل بين صورتين (د)',1,240], ['maxMinutes','أكبر فاصل بين صورتين (د)',1,480],
+    ['startHour','بداية الدوام (ساعة)',0,23], ['endHour','نهاية الدوام (ساعة)',1,24],
+    ['stopAfterSeconds','ثبات التوقف (ثانية)',10,600], ['syncIntervalSeconds','فاصل الرفع (ثانية)',30,3600]
+  ];
+  var inputs = {};
+  var g = h('div', {class:'grid2'});
+  fields.forEach(function(f){
+    var inp = h('input', {type:'number', inputmode:'numeric', min:String(f[2]), max:String(f[3]), step:'1', id:'cfg_' + f[0],
+      placeholder: cfg[f[0]] == null ? 'من الهاتف' : String(DEFAULTS[f[0]])});
+    if (cfg[f[0]] != null) inp.value = cfg[f[0]];
+    inp.addEventListener('input', function(){ cfgDirty = true; });
+    inputs[f[0]] = inp;
+    g.appendChild(h('div', null, h('label', {for:'cfg_' + f[0], text:f[1]}), inp));
+  });
+  box.appendChild(g);
+  var pause = h('select', {id:'cfg_paused'}, h('option', {value:'', text:'بلا تغيير'}), h('option', {value:'true', text:'إيقاف مؤقت'}), h('option', {value:'false', text:'استئناف التصوير'}));
+  if (cfg.paused === true) pause.value = 'true'; else if (cfg.paused === false) pause.value = 'false';
+  box.appendChild(h('label', {for:'cfg_paused', text:'الإيقاف المؤقت'})); box.appendChild(pause);
+  var priv = h('select', {id:'cfg_priv'}, h('option', {value:'', text:'بلا تغيير'}), h('option', {value:'FACES', text:'طمس الوجوه فقط'}), h('option', {value:'FULL', text:'بوابة الخصوصية الكاملة'}));
+  if (cfg.privacyMode) priv.value = cfg.privacyMode;
+  box.appendChild(h('label', {for:'cfg_priv', text:'وضع الخصوصية'})); box.appendChild(priv);
+  var pos = h('select', {id:'cfg_pos'}, h('option', {value:'', text:'بلا تغيير'}), h('option', {value:'true', text:'مفعّلة'}), h('option', {value:'false', text:'معطّلة'}));
+  if (cfg.photoOnStop === true) pos.value = 'true'; else if (cfg.photoOnStop === false) pos.value = 'false';
+  box.appendChild(h('label', {for:'cfg_pos', text:'صورة تلقائية عند التوقف الطويل'})); box.appendChild(pos);
+
+  [pause, priv, pos].forEach(function(s){ s.addEventListener('change', function(){ cfgDirty = true; }); });
+  var msg = h('div', {class:'note', role:'status'});
+  var save = h('button', {class:'btn primary', type:'button'}, 'حفظ وإرسال للهاتف');
+  save.addEventListener('click', function(){
+    var patch = {};
+    for (var k in inputs){
+      var v = inputs[k].value.trim();
+      if (v === '') continue;
+      var n = Number(v);
+      if (!isFinite(n) || Math.floor(n) !== n){ msg.className = 'note bad'; msg.textContent = 'قيمة غير صحيحة في: ' + k; return; }
+      patch[k] = n;
+    }
+    if (pause.value) patch.paused = pause.value === 'true';
+    if (priv.value) patch.privacyMode = priv.value;
+    if (pos.value) patch.photoOnStop = pos.value === 'true';
+    if (!Object.keys(patch).length){ msg.className = 'note'; msg.textContent = 'لم تغيّر شيئًا.'; return; }
+    save.disabled = true;
+    api('/admin/set-config', 'POST', {device:d.id, config:patch}).then(function(j){
+      d.config = j.config; cfgDirty = false; msg.className = 'note ok'; msg.textContent = 'حُفظت. ستصل الهاتف عند المزامنة التالية.'; save.disabled = false;
+    }).catch(function(e){ save.disabled = false; msg.className = 'note bad'; msg.textContent = e.message || 'تعذّر الحفظ'; if (e.code === 401) onFail(e); });
+  });
+  box.appendChild(h('div', {class:'acts'}, save)); box.appendChild(msg);
+  return box;
+}
+
+function rename(d){
+  var nm = window.prompt('الاسم الجديد', d.worker_name);
+  if (!nm || !nm.trim()) return;
+  api('/admin/rename-device', 'POST', {device:d.id, worker_name:nm.trim()}).then(function(){ return loadDevices(false); }).then(function(){ renderSide(); }).catch(onFail);
+}
+function setStatus(d, status){
+  if (status === 'suspended' && !window.confirm('إيقاف هذا الجهاز؟ سيرفض الخادم رفع بياناته حتى تعيد تفعيله. بياناته المحفوظة عند الخادم لا تُحذف.')) return;
+  api('/admin/set-status', 'POST', {device:d.id, status:status}).then(function(){ return loadDevices(false); }).then(function(){ renderSide(); }).catch(onFail);
+}
+function resetDevice(d){
+  if (!window.confirm('فك ربط هاتف ' + d.worker_name + '؟ سيتوقف الهاتف الحالي عن الرفع وتحصل على رمز تفعيل جديد لهاتف آخر. البيانات المرفوعة سابقًا تبقى.')) return;
+  api('/admin/reset-device', 'POST', {device:d.id}).then(function(j){
+    shownCode = {id:d.id, code:j.device.activation_code};
+    return loadDevices(false).then(function(){ cfgDirty = false; renderSide(); });
+  }).catch(onFail);
+}
+
+// ---------------------------------------------------------------- الخارطة
+function styleFor(sat){
+  return {version:8, glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources:{b:{type:'raster', tiles:[sat ? ESRI : CARTO], tileSize:256, maxzoom: sat ? 18 : 19,
+      attribution: sat ? 'Esri World Imagery' : '© OpenStreetMap © CARTO'}},
+    layers:[{id:'b', type:'raster', source:'b'}]};
+}
+
+function initMap(){
+  if (map) return;
+  if (typeof maplibregl === 'undefined'){
+    var m = $('mapmsg'); m.hidden = false; m.textContent = 'تعذّر تحميل مكتبة الخارطة (تحقق من الإنترنت). القائمة تعمل.';
+    return;
+  }
+  map = new maplibregl.Map({container:'map', style:styleFor(satellite), center:[-5.7, 34.4], zoom:6, maxPitch:75, attributionControl:{compact:true}});
+  map.addControl(new maplibregl.NavigationControl({visualizePitch:true}), 'bottom-left');
+  map.on('load', function(){ mapReady = true; ensureLayers(); renderMarkers(); if (!fittedOnce) fitAll(); drawTrack(false); });
+  map.on('style.load', function(){ if (mapReady) { ensureLayers(); drawTrack(false); } });
+  $('layerBtn').onclick = function(){ satellite = !satellite; map.setStyle(styleFor(satellite)); };
+  $('tiltBtn').onclick = function(){ tilted = !tilted; map.easeTo({pitch: tilted ? 60 : 0, duration:500}); };
+  $('northBtn').onclick = function(){ map.easeTo({bearing:0, pitch: tilted ? 60 : 0, duration:500}); };
+  $('fitBtn').onclick = function(){ if (selectedId) back(); fitAll(); };
+}
+
+function ensureLayers(){
+  if (!map || !map.getStyle()) return;
+  if (!map.getSource('trk')){
+    map.addSource('trk', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
+    map.addLayer({id:'trk-casing', type:'line', source:'trk', filter:['==', ['geometry-type'], 'LineString'], paint:{'line-color':'#ffffff', 'line-width':6, 'line-opacity':.85}});
+    map.addLayer({id:'trk-line', type:'line', source:'trk', filter:['==', ['geometry-type'], 'LineString'], paint:{'line-color':'#e8590c', 'line-width':3.5}});
+    map.addLayer({id:'trk-pts', type:'circle', source:'trk', filter:['==', ['get','k'], 'photo'],
+      paint:{'circle-radius':6, 'circle-color':'#d6336c', 'circle-stroke-color':'#ffffff', 'circle-stroke-width':2}});
+    map.addLayer({id:'trk-stop', type:'circle', source:'trk', filter:['==', ['get','k'], 'stop'],
+      paint:{'circle-radius':6, 'circle-color':'#f59f00', 'circle-stroke-color':'#ffffff', 'circle-stroke-width':2}});
+  }
+}
+
+function clearTrack(){
+  if (mapReady && map.getSource('trk')) map.getSource('trk').setData({type:'FeatureCollection', features:[]});
+}
+
+function drawTrack(fit){
+  if (!mapReady || !selectedId || !map.getSource('trk')) return;
+  var feats = [];
+  var pts = detail.track.map(function(p){ return [p.lon, p.lat]; });
+  if (pts.length > 1) feats.push({type:'Feature', properties:{k:'line'}, geometry:{type:'LineString', coordinates:pts}});
+  detail.records.forEach(function(r){ if (r.lat != null && r.lon != null) feats.push({type:'Feature', properties:{k:'photo'}, geometry:{type:'Point', coordinates:[r.lon, r.lat]}}); });
+  detail.events.forEach(function(e){ if (e.type === 'STOP_START' && e.lat != null && e.lon != null) feats.push({type:'Feature', properties:{k:'stop'}, geometry:{type:'Point', coordinates:[e.lon, e.lat]}}); });
+  map.getSource('trk').setData({type:'FeatureCollection', features:feats});
+  if (fit && pts.length){
+    var b = new maplibregl.LngLatBounds(pts[0], pts[0]); pts.forEach(function(p){ b.extend(p); });
+    map.fitBounds(b, {padding:60, maxZoom:17, duration:600});
+  }
+}
+
+function renderMarkers(){
+  if (!mapReady) return;
+  var seen = {};
+  devices.forEach(function(d){
+    if (d.last_lat == null || d.last_lon == null) return;
+    seen[d.id] = true;
+    var st = statusOf(d);
+    var m = markers[d.id];
+    if (!m){
+      var el = h('div', {class:'mk', role:'button', tabindex:'0'});
+      el.addEventListener('click', function(ev){ ev.stopPropagation(); select(d.id); });
+      m = markers[d.id] = {el:el, mk:new maplibregl.Marker({element:el}).setLngLat([d.last_lon, d.last_lat]).addTo(map)};
+    }
+    m.el.className = 'mk ' + st.k;
+    m.el.textContent = String(d.worker_name || '?').trim().charAt(0).toUpperCase();
+    m.el.title = d.worker_name + ' · ' + st.t;
+    m.mk.setLngLat([d.last_lon, d.last_lat]);
+  });
+  Object.keys(markers).forEach(function(id){ if (!seen[id]){ markers[id].mk.remove(); delete markers[id]; } });
+}
+
+function fitAll(){
+  if (!mapReady) return;
+  var pts = devices.filter(function(d){ return d.last_lat != null && d.last_lon != null; }).map(function(d){ return [d.last_lon, d.last_lat]; });
+  if (!pts.length) return;
+  fittedOnce = true;
+  if (pts.length === 1){ map.easeTo({center:pts[0], zoom:15}); return; }
+  var b = new maplibregl.LngLatBounds(pts[0], pts[0]); pts.forEach(function(p){ b.extend(p); });
+  map.fitBounds(b, {padding:60, maxZoom:16, duration:600});
+}
+
+// ---------------------------------------------------------------- البداية
+(function boot(){
+  var k = '';
+  try { k = sessionStorage.getItem('mpk') || localStorage.getItem('mpk') || ''; } catch(e){}
+  if (!k){ $('login').hidden = false; return; }
+  KEY = k;
+  api('/admin/devices').then(function(j){ devices = j.devices || []; enter(); })
+    .catch(function(e){ logout(e && e.code === 401 ? 'المفتاح غير صحيح أو أُلغي' : (e.message || 'تعذّر الاتصال بالخادم')); });
+})();
+
+})();
+</script>
+</body>
+</html>

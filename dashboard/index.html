@@ -128,6 +128,26 @@ aside{background:var(--panel);border-inline-end:1px solid var(--line);overflow:a
 .mk.live{background:#2e9f5b}.mk.idle{background:#1769aa}.mk.warn{background:#f2a900;color:#1a1200}
 .mk.lost{background:#d7263d}.mk.off{background:#8a949b}.mk.new{background:#8e4fa8}
 
+/* الجولة */
+.tour-lines{margin:0 0 10px;padding:0;list-style:none}
+.tour-lines li{padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+.tour-lines li.warn{color:var(--warn);font-weight:600}
+.tl{position:relative;margin:6px 0 0;padding:0;list-style:none}
+.tl li{display:grid;grid-template-columns:22px 1fr;gap:10px;position:relative;padding:0 0 14px}
+.tl li::before{content:"";position:absolute;inset-inline-start:10px;top:20px;bottom:-2px;width:2px;background:var(--line)}
+.tl li:last-child::before{display:none}
+.tl .pin{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:700 11px var(--head);color:#fff;background:var(--idle);z-index:1}
+.tl .pin.start{background:var(--live)} .tl .pin.end{background:var(--lost)} .tl .pin.stop{background:var(--warn);color:#1a1200} .tl .pin.gap{background:var(--off)}
+.tl button{all:unset;cursor:pointer;display:block;width:100%}
+.tl button:hover b{text-decoration:underline}
+.tl b{font-weight:600} .tl small{display:block;color:var(--muted);font-size:12px}
+.flag{font:700 12px var(--head);color:#fff;border-radius:12px;padding:3px 10px;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5);white-space:nowrap}
+#replayBar{position:absolute;inset-inline:12px;bottom:26px;z-index:3;display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+  background:color-mix(in srgb,var(--bar) 92%,transparent);color:var(--bar-fg);border-radius:10px;padding:8px 12px}
+#replayBar input[type=range]{flex:1 1 160px;width:auto;padding:0;accent-color:var(--warn)}
+#replayBar select{width:auto;background:transparent;color:var(--bar-fg);border-color:#ffffff50}
+#replayBar select option{color:#000}
+#replayBar .clock{font:700 14px var(--head);direction:ltr;min-width:64px;text-align:center}
 @media (max-width:820px){
   #app{height:auto;min-height:100%}
   main{grid-template-columns:1fr;grid-template-rows:46vh auto}
@@ -165,9 +185,17 @@ aside{background:var(--panel);border-inline-end:1px solid var(--line);overflow:a
     <div id="mapwrap">
       <div id="map"></div>
       <div id="mapmsg" hidden></div>
+      <div id="replayBar" hidden>
+        <button class="bar-btn" id="repPlay" type="button">▶ تشغيل الجولة</button>
+        <input id="repSlider" type="range" min="0" max="1000" value="0" aria-label="موضع الجولة">
+        <span class="clock" id="repClock">--:--</span>
+        <select id="repSpeed" aria-label="السرعة"><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option></select>
+        <button class="bar-btn" id="repStop" type="button">إنهاء</button>
+      </div>
       <div class="mapbtns">
         <button class="btn" id="layerBtn" type="button">قمر صناعي / مخطط</button>
         <button class="btn" id="tiltBtn" type="button">إمالة 3D</button>
+        <button class="btn" id="terrBtn" type="button">تضاريس</button>
         <button class="btn" id="northBtn" type="button">الشمال</button>
         <button class="btn" id="fitBtn" type="button">كل العمال</button>
       </div>
@@ -192,7 +220,7 @@ var selectedId = null;
 var dayStr = '';
 var detail = {track:[], events:[], records:[], more:false};
 var map = null, mapReady = false, markers = {}, satellite = true, tilted = false;
-var timer = null, fittedOnce = false;
+var timer = null, fittedOnce = false, terrainOn = false, flagMarkers = [];
 // حالات الواجهة التي لا يجوز أن يمسحها التحديث الدوري: نموذج إضافة عامل، تعديل غير محفوظ، رمز تفعيل معروض
 var addMode = false, cfgDirty = false, shownCode = null;
 var stats = {}, statsBytes = null, days = [];
@@ -427,6 +455,7 @@ function renderList(listEl){
 }
 
 function select(id){
+  if (rp.on) stopReplay();
   selectedId = id; detail = {track:[], events:[], records:[], more:false}; days = [];
   addMode = false; cfgDirty = false; shownCode = null;
   var d = byId(id);
@@ -436,7 +465,7 @@ function select(id){
   if (d && d.last_lat != null && mapReady) map.easeTo({center:[d.last_lon, d.last_lat], zoom:Math.max(map.getZoom(), 15)});
 }
 function byId(id){ for (var i = 0; i < devices.length; i++) if (devices[i].id === id) return devices[i]; return null; }
-function back(){ days = []; selectedId = null; addMode = false; cfgDirty = false; shownCode = null; clearTrack(); renderSide(); }
+function back(){ if (rp.on) stopReplay(); days = []; selectedId = null; addMode = false; cfgDirty = false; shownCode = null; clearTrack(); renderSide(); }
 
 // ---------------------------------------------------------------- إضافة عامل
 function addWorkerForm(){
@@ -556,6 +585,9 @@ function renderDetail(side){
   }
   if (detail.more) s.appendChild(h('div', {class:'note', text:'اليوم كبير: عُرض جزء من البيانات.'}));
   side.appendChild(s);
+
+  // الجولة
+  side.appendChild(tourSection(d));
 
   // مؤشرات التلاعب
   var tampers = ev.filter(function(e){ return e.type === 'TAMPER'; });
@@ -731,6 +763,248 @@ function resetDevice(d){
   }).catch(onFail);
 }
 
+// ---------------------------------------------------------------- الجولة
+// الجولة = مسار العامل في يوم واحد: من أين انطلق، أين توقف ومتى، وكيف انتهى. التحليل كله قواعد حسابية على بياناته، لا تخمين.
+var tour = null;
+var placeNames = {}, namesOn = false;
+try { placeNames = JSON.parse(localStorage.getItem('mpnames') || '{}'); namesOn = localStorage.getItem('mpnameson') === '1'; } catch(e){}
+
+function metersBetween(a, b){
+  var R = 6371000, dLat = (b.lat-a.lat)*Math.PI/180, dLon = (b.lon-a.lon)*Math.PI/180;
+  var x = Math.sin(dLat/2)*Math.sin(dLat/2) + Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
+  return 2*R*Math.asin(Math.sqrt(x));
+}
+function dur(ms){
+  var m = Math.round(ms / 60000);
+  if (m < 1) return Math.max(1, Math.round(ms / 1000)) + ' ث';
+  if (m < 60) return m + ' د';
+  return Math.floor(m / 60) + ' س ' + (m % 60) + ' د';
+}
+function hhmm(ms){ var d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function nameKey(lat, lon){ return Number(lat).toFixed(4) + ',' + Number(lon).toFixed(4); }
+
+function buildTour(d){
+  var pts = detail.track.map(function(p){ return {t:new Date(p.t).getTime(), lat:Number(p.lat), lon:Number(p.lon)}; })
+    .filter(function(p){ return isFinite(p.t) && isFinite(p.lat) && isFinite(p.lon); })
+    .sort(function(a, b){ return a.t - b.t; });
+  var ev = detail.events.slice().sort(function(a, b){ return new Date(a.t) - new Date(b.t); });
+
+  // التوقفات: STOP_START ... STOP_END
+  var stops = [], open = null;
+  ev.forEach(function(e){
+    var t = new Date(e.t).getTime();
+    if (e.type === 'STOP_START'){
+      if (open){ open.end = t; stops.push(open); }
+      var m = /since=(\d+)/.exec(e.detail || '');
+      open = {start: m ? Number(m[1]) : t, end: null, lat: e.lat, lon: e.lon};
+    } else if ((e.type === 'STOP_END' || e.type === 'SESSION_STOP') && open){
+      open.end = t; stops.push(open); open = null;
+    }
+  });
+  if (open) stops.push(open);
+  stops = stops.filter(function(x){ return x.lat != null && x.lon != null; });
+
+  if (!pts.length && !stops.length) return null;
+  var t0 = pts.length ? pts[0].t : stops[0].start;
+  var t1 = pts.length ? pts[pts.length-1].t : (stops[stops.length-1].end || stops[stops.length-1].start);
+  var stopMs = 0;
+  // توقف لم يُغلق بعد: نحسبه حتى آخر نقطة معروفة
+  stops.forEach(function(x){ stopMs += Math.max(0, (x.end != null ? x.end : t1) - x.start); });
+
+  function insideStop(a, b){
+    return stops.some(function(x){ var e = x.end == null ? Infinity : x.end; return x.start <= b && e >= a; });
+  }
+  var gaps = [], jumps = [], dist = 0;
+  for (var i = 1; i < pts.length; i++){
+    var dt = pts[i].t - pts[i-1].t, dm = metersBetween(pts[i-1], pts[i]);
+    dist += dm;
+    if (dt > 10*60e3 && !insideStop(pts[i-1].t, pts[i].t)) gaps.push({from:pts[i-1], to:pts[i], ms:dt});
+    if (dt > 0 && dt < 120e3 && dm / (dt / 1000) > 40) jumps.push({a:pts[i-1], b:pts[i], kmh:dm / (dt / 1000) * 3.6});
+  }
+  var span = Math.max(0, t1 - t0);
+  var photos = detail.records.length;
+  var tampers = ev.filter(function(e){ return e.type === 'TAMPER'; }).length;
+  var sess = ev.filter(function(e){ return e.type === 'SESSION_START'; })[0];
+
+  // الأسطر الذكية
+  var lines = [];
+  if (pts.length > 1){
+    lines.push('قطع ' + (dist / 1000).toFixed(2) + ' كم في ' + dur(span) + '، بين ' + hhmm(t0) + ' و' + hhmm(t1) + '.');
+  } else {
+    lines.push('نقطة مسار واحدة فقط في هذا اليوم.');
+  }
+  if (span > 0 && stops.length){
+    var pct = Math.min(100, Math.round(stopMs / span * 100));
+    lines.push('قضى ' + pct + '٪ من الوقت متوقفًا (' + dur(stopMs) + ' في ' + stops.length + ' توقف) و' + (100 - pct) + '٪ متحركًا.');
+    var longest = stops.slice().sort(function(a, b){ return ((b.end != null ? b.end : t1) - b.start) - ((a.end != null ? a.end : t1) - a.start); })[0];
+    var lEnd = longest.end != null ? longest.end : t1;
+    if (lEnd - longest.start >= 5*60e3) lines.push('أطول توقف: ' + dur(lEnd - longest.start) + ' عند ' + hhmm(longest.start) + '.');
+  } else if (pts.length > 1){
+    lines.push('لم يُسجَّل أي توقف طويل.');
+  }
+  if (photos) lines.push('التقط ' + photos + ' صورة' + (span > 0 ? ' (بمعدل ' + (photos / Math.max(span / 3600e3, 0.1)).toFixed(1) + ' في الساعة)' : '') + '.');
+  var cfg = d.config || {};
+  if (sess && cfg.startHour != null){
+    var sd = new Date(sess.t), startedMin = sd.getHours() * 60 + sd.getMinutes(), planned = cfg.startHour * 60;
+    if (startedMin - planned >= 20) lines.push({warn:true, text:'بدأ الجلسة ' + hhmm(sd.getTime()) + ' بعد بداية الدوام (' + pad(cfg.startHour) + ':00) بـ ' + dur((startedMin - planned) * 60000) + '.'});
+  }
+  if (gaps.length) lines.push({warn:true, text:'انقطاع إشارة GPS ' + gaps.length + ' مرة، أطولها ' + dur(Math.max.apply(null, gaps.map(function(g){ return g.ms; }))) + ' (بلا توقف مسجّل).'});
+  if (jumps.length) lines.push({warn:true, text:'رُصدت ' + jumps.length + ' قفزة موقع غير معقولة (أسرعها ' + Math.round(Math.max.apply(null, jumps.map(function(j){ return j.kmh; }))) + ' كم/س): راجع مؤشرات التلاعب.'});
+  if (tampers) lines.push({warn:true, text:tampers + ' مؤشر تلاعب في هذا اليوم.'});
+
+  // الخط الزمني
+  var items = [];
+  if (pts.length) items.push({k:'start', t:pts[0].t, lat:pts[0].lat, lon:pts[0].lon, label:'انطلاق'});
+  stops.forEach(function(x, i){
+    items.push({k:'stop', n:i+1, t:x.start, lat:x.lat, lon:x.lon,
+      label:'توقف ' + (x.end != null ? dur(x.end - x.start) : 'جارٍ'), sub: x.end != null ? hhmm(x.start) + ' – ' + hhmm(x.end) : 'منذ ' + hhmm(x.start)});
+  });
+  gaps.forEach(function(g){ items.push({k:'gap', t:g.from.t, lat:g.from.lat, lon:g.from.lon, label:'انقطاع إشارة ' + dur(g.ms), sub:hhmm(g.from.t) + ' – ' + hhmm(g.to.t)}); });
+  if (pts.length > 1) items.push({k:'end', t:pts[pts.length-1].t, lat:pts[pts.length-1].lat, lon:pts[pts.length-1].lon, label:'آخر موقع'});
+  items.sort(function(a, b){ return a.t - b.t || (a.k === 'start' ? -1 : 1); });
+
+  return {pts:pts, stops:stops, gaps:gaps, jumps:jumps, dist:dist, t0:t0, t1:t1, lines:lines, items:items};
+}
+
+var nameQueue = false;
+function resolveNames(){
+  if (!namesOn || nameQueue || !tour) return;
+  var todo = tour.items.filter(function(it){ return !(nameKey(it.lat, it.lon) in placeNames); }).slice(0, 20);
+  if (!todo.length) return;
+  nameQueue = true;
+  (function next(i){
+    if (i >= todo.length || !namesOn){ nameQueue = false; softRender(); return; }
+    var it = todo[i], key = nameKey(it.lat, it.lon);
+    fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&accept-language=ar&lat=' + it.lat + '&lon=' + it.lon)
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){
+        var a = j && j.address || {};
+        var nm = a.road || a.pedestrian || a.neighbourhood || a.suburb || a.city_district || (j && j.name) || '';
+        var area = a.suburb || a.neighbourhood || a.city || a.town || a.village || '';
+        placeNames[key] = nm ? (area && area !== nm ? nm + '، ' + area : nm) : '—';
+        try { localStorage.setItem('mpnames', JSON.stringify(placeNames)); } catch(e){}
+      }).catch(function(){ placeNames[key] = '—'; })
+      .then(function(){ setTimeout(function(){ next(i + 1); }, 1100); });
+  })(0);
+}
+
+function tourSection(d){
+  tour = buildTour(d);
+  var box = sec('الجولة', true);
+  if (!tour){
+    box.appendChild(h('div', {class:'note', text:'لا مسار لهذا اليوم. اختر يومًا من «يوم العمل».'}));
+    return box;
+  }
+  var ul = h('ul', {class:'tour-lines'});
+  tour.lines.forEach(function(l){ ul.appendChild(h('li', {class: typeof l === 'string' ? '' : 'warn', text: typeof l === 'string' ? l : l.text})); });
+  box.appendChild(ul);
+
+  var nameBtn = h('button', {class:'chip' + (namesOn ? ' on' : ''), type:'button', title:'يرسل إحداثيات نقاط الجولة إلى خدمة OpenStreetMap لجلب أسماء الشوارع'}, namesOn ? 'أسماء الأماكن: مفعّلة' : 'اكتب أسماء الأماكن');
+  nameBtn.addEventListener('click', function(){
+    namesOn = !namesOn;
+    try { localStorage.setItem('mpnameson', namesOn ? '1' : '0'); } catch(e){}
+    nameBtn.className = 'chip' + (namesOn ? ' on' : '');
+    nameBtn.textContent = namesOn ? 'أسماء الأماكن: مفعّلة' : 'اكتب أسماء الأماكن';
+    resolveNames();
+  });
+  var play = h('button', {class:'chip', type:'button'}, '▶ شغّل الجولة على الخارطة');
+  play.addEventListener('click', function(){ startReplay(); });
+  box.appendChild(h('div', {class:'chips', style:'margin-bottom:12px'}, play, nameBtn));
+
+  var tl = h('ol', {class:'tl'});
+  tour.items.forEach(function(it){
+    var nm = placeNames[nameKey(it.lat, it.lon)];
+    var pinText = it.k === 'start' ? 'ب' : it.k === 'end' ? 'ن' : it.k === 'stop' ? String(it.n) : '!';
+    var main = h('b', {text:hhmm(it.t) + '  ' + it.label});
+    var btn = h('button', {type:'button'}, main);
+    if (it.sub) btn.appendChild(h('small', {text:it.sub}));
+    if (nm && nm !== '—') btn.appendChild(h('small', {text:'📍 ' + nm}));
+    btn.addEventListener('click', function(){ if (mapReady) map.easeTo({center:[it.lon, it.lat], zoom:Math.max(map.getZoom(), 17), duration:700}); });
+    tl.appendChild(h('li', null, h('span', {class:'pin ' + it.k, text:pinText}), btn));
+  });
+  box.appendChild(tl);
+  setTimeout(resolveNames, 0);
+  return box;
+}
+
+// ---- تشغيل الجولة: كاميرا تتبع بإمالة وتضاريس، بسرعة بصرية ثابتة على المسار
+var rp = {on:false, playing:false, frac:0, raf:0, last:0, cum:null, total:0, bearing:0};
+
+function prepReplay(){
+  if (!tour || tour.pts.length < 2) return false;
+  var c = [0];
+  for (var i = 1; i < tour.pts.length; i++) c.push(c[i-1] + metersBetween(tour.pts[i-1], tour.pts[i]));
+  rp.cum = c; rp.total = c[c.length - 1];
+  return rp.total > 0;
+}
+function posAt(frac){
+  var target = frac * rp.total, c = rp.cum, p = tour.pts, lo = 0, hi = c.length - 1;
+  while (hi - lo > 1){ var mid = (lo + hi) >> 1; if (c[mid] <= target) lo = mid; else hi = mid; }
+  var seg = c[hi] - c[lo], u = seg > 0 ? (target - c[lo]) / seg : 0;
+  return {lat:p[lo].lat + (p[hi].lat - p[lo].lat) * u, lon:p[lo].lon + (p[hi].lon - p[lo].lon) * u,
+    t:p[lo].t + (p[hi].t - p[lo].t) * u, i:lo, u:u};
+}
+function bearingTo(a, b){
+  var y = Math.sin((b.lon-a.lon)*Math.PI/180) * Math.cos(b.lat*Math.PI/180);
+  var x = Math.cos(a.lat*Math.PI/180)*Math.sin(b.lat*Math.PI/180) - Math.sin(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.cos((b.lon-a.lon)*Math.PI/180);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function drawReplay(){
+  if (!mapReady || !map.getSource('rep')) return;
+  var cur = posAt(rp.frac), p = tour.pts, coords = [];
+  for (var i = 0; i <= cur.i; i++) coords.push([p[i].lon, p[i].lat]);
+  coords.push([cur.lon, cur.lat]);
+  var feats = [];
+  if (coords.length > 1) feats.push({type:'Feature', properties:{k:'done'}, geometry:{type:'LineString', coordinates:coords}});
+  feats.push({type:'Feature', properties:{k:'head'}, geometry:{type:'Point', coordinates:[cur.lon, cur.lat]}});
+  map.getSource('rep').setData({type:'FeatureCollection', features:feats});
+  $('repClock').textContent = hhmm(cur.t);
+  $('repSlider').value = String(Math.round(rp.frac * 1000));
+  // كاميرا: اتجاه نحو نقطة أمامية بتنعيم، وإمالة وتكبير ثابتان
+  var ahead = posAt(Math.min(1, rp.frac + 25 / rp.total));
+  if (ahead.lat !== cur.lat || ahead.lon !== cur.lon){
+    var want = bearingTo(cur, ahead), diff = ((want - rp.bearing + 540) % 360) - 180;
+    rp.bearing = (rp.bearing + diff * 0.12 + 360) % 360;
+  }
+  map.jumpTo({center:[cur.lon, cur.lat], bearing:rp.bearing, pitch:60, zoom:17.2});
+}
+function replayLoop(ts){
+  if (!rp.playing) return;
+  var dt = rp.last ? Math.min(100, ts - rp.last) : 16; rp.last = ts;
+  var speed = Number($('repSpeed').value) || 1;
+  rp.frac = Math.min(1, rp.frac + dt / (45000 / speed));
+  drawReplay();
+  if (rp.frac >= 1){ rp.playing = false; $('repPlay').textContent = '↻ أعد التشغيل'; return; }
+  rp.raf = requestAnimationFrame(replayLoop);
+}
+function startReplay(){
+  if (!mapReady) { showErr('الخارطة غير متاحة'); return; }
+  if (!prepReplay()){ showErr('لا مسار كافٍ لتشغيله'); return; }
+  rp.on = true; rp.frac = 0; rp.last = 0; rp.bearing = 0; rp.playing = true;
+  $('replayBar').hidden = false; $('repPlay').textContent = '⏸ إيقاف مؤقت';
+  if (terrainOn === false) { terrainOn = true; applyTerrain(); }
+  cancelAnimationFrame(rp.raf); rp.raf = requestAnimationFrame(replayLoop);
+}
+function stopReplay(){
+  rp.playing = false; rp.on = false; cancelAnimationFrame(rp.raf);
+  $('replayBar').hidden = true;
+  if (mapReady && map.getSource('rep')) map.getSource('rep').setData({type:'FeatureCollection', features:[]});
+  if (mapReady) map.easeTo({pitch: tilted ? 60 : 0, bearing:0, duration:500});
+  drawTrack(true);
+}
+$('repPlay').addEventListener('click', function(){
+  if (!rp.on) return;
+  if (rp.playing){ rp.playing = false; $('repPlay').textContent = '▶ متابعة'; return; }
+  if (rp.frac >= 1) rp.frac = 0;
+  rp.playing = true; rp.last = 0; $('repPlay').textContent = '⏸ إيقاف مؤقت';
+  rp.raf = requestAnimationFrame(replayLoop);
+});
+$('repSlider').addEventListener('input', function(){
+  if (!rp.on) return;
+  rp.frac = Number($('repSlider').value) / 1000; rp.playing = false; $('repPlay').textContent = '▶ متابعة'; drawReplay();
+});
+$('repStop').addEventListener('click', stopReplay);
+
 // ---------------------------------------------------------------- الخارطة
 function styleFor(sat){
   return {version:8, glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
@@ -751,25 +1025,61 @@ function initMap(){
   map.on('style.load', function(){ if (mapReady) { ensureLayers(); drawTrack(false); } });
   $('layerBtn').onclick = function(){ satellite = !satellite; map.setStyle(styleFor(satellite)); };
   $('tiltBtn').onclick = function(){ tilted = !tilted; map.easeTo({pitch: tilted ? 60 : 0, duration:500}); };
+  $('terrBtn').onclick = function(){ terrainOn = !terrainOn; applyTerrain(); if (terrainOn && map.getPitch && map.getPitch() < 30) map.easeTo({pitch:60, duration:600}); tilted = terrainOn || tilted; };
   $('northBtn').onclick = function(){ map.easeTo({bearing:0, pitch: tilted ? 60 : 0, duration:500}); };
   $('fitBtn').onclick = function(){ if (selectedId) back(); fitAll(); };
+}
+
+var DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+var EMPTY_FC = {type:'FeatureCollection', features:[]};
+
+function arrowImage(){
+  var sz = 64, cv = document.createElement('canvas'); cv.width = cv.height = sz;
+  var x = cv.getContext('2d'); x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(8, 14); x.lineTo(56, 32); x.lineTo(8, 50); x.lineTo(20, 32); x.closePath();
+  x.fillStyle = '#ffffff'; x.strokeStyle = '#0e2a3b'; x.lineWidth = 6; x.stroke(); x.fill();
+  return x.getImageData(0, 0, sz, sz);
+}
+
+function applyTerrain(){
+  if (!map || !map.getStyle || !map.getStyle() || !map.setTerrain) return;
+  try {
+    if (terrainOn){
+      if (!map.getSource('dem')) map.addSource('dem', {type:'raster-dem', tiles:[DEM], encoding:'terrarium', tileSize:256, maxzoom:15});
+      map.setTerrain({source:'dem', exaggeration:1.3});
+    } else if (map.getTerrain && map.getTerrain()){
+      map.setTerrain(null);
+    }
+  } catch(e){}
 }
 
 function ensureLayers(){
   if (!map || !map.getStyle()) return;
   if (!map.getSource('trk')){
-    map.addSource('trk', {type:'geojson', data:{type:'FeatureCollection', features:[]}});
-    map.addLayer({id:'trk-casing', type:'line', source:'trk', filter:['==', ['geometry-type'], 'LineString'], paint:{'line-color':'#ffffff', 'line-width':6, 'line-opacity':.85}});
-    map.addLayer({id:'trk-line', type:'line', source:'trk', filter:['==', ['geometry-type'], 'LineString'], paint:{'line-color':'#e8590c', 'line-width':3.5}});
+    try { if (map.addImage && !(map.hasImage && map.hasImage('arw'))) map.addImage('arw', arrowImage(), {pixelRatio:2}); } catch(e){}
+    map.addSource('trk', {type:'geojson', lineMetrics:true, data:EMPTY_FC});
+    var isLine = ['==', ['geometry-type'], 'LineString'];
+    map.addLayer({id:'trk-casing', type:'line', source:'trk', filter:isLine, layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color':'#0e2a3b', 'line-width':['interpolate', ['linear'], ['zoom'], 10, 5, 18, 11], 'line-opacity':.85}});
+    map.addLayer({id:'trk-line', type:'line', source:'trk', filter:isLine, layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-gradient':['interpolate', ['linear'], ['line-progress'], 0, '#22d3ee', 1, '#3b82f6'], 'line-width':['interpolate', ['linear'], ['zoom'], 10, 2.5, 18, 6.5]}});
+    map.addLayer({id:'trk-arrows', type:'symbol', source:'trk', filter:isLine, layout:{'symbol-placement':'line', 'symbol-spacing':90, 'icon-image':'arw', 'icon-size':['interpolate', ['linear'], ['zoom'], 10, .28, 18, .5], 'icon-allow-overlap':true, 'icon-ignore-placement':true, 'icon-rotation-alignment':'map', 'icon-pitch-alignment':'map'}});
     map.addLayer({id:'trk-pts', type:'circle', source:'trk', filter:['==', ['get','k'], 'photo'],
-      paint:{'circle-radius':6, 'circle-color':'#d6336c', 'circle-stroke-color':'#ffffff', 'circle-stroke-width':2}});
+      paint:{'circle-radius':5, 'circle-color':'#d6336c', 'circle-stroke-color':'#ffffff', 'circle-stroke-width':2}});
     map.addLayer({id:'trk-stop', type:'circle', source:'trk', filter:['==', ['get','k'], 'stop'],
-      paint:{'circle-radius':6, 'circle-color':'#f59f00', 'circle-stroke-color':'#ffffff', 'circle-stroke-width':2}});
+      paint:{'circle-radius':12, 'circle-color':'#f2a900', 'circle-stroke-color':'#ffffff', 'circle-stroke-width':2.5}});
+    map.addLayer({id:'trk-stopn', type:'symbol', source:'trk', filter:['==', ['get','k'], 'stop'],
+      layout:{'text-field':['to-string', ['get','n']], 'text-font':['Noto Sans Regular'], 'text-size':12, 'text-allow-overlap':true}, paint:{'text-color':'#1a1200'}});
   }
+  if (!map.getSource('rep')){
+    map.addSource('rep', {type:'geojson', data:EMPTY_FC});
+    map.addLayer({id:'rep-line', type:'line', source:'rep', filter:['==', ['geometry-type'], 'LineString'], layout:{'line-cap':'round', 'line-join':'round'}, paint:{'line-color':'#ffb703', 'line-width':['interpolate', ['linear'], ['zoom'], 10, 4, 18, 9]}});
+    map.addLayer({id:'rep-head', type:'circle', source:'rep', filter:['==', ['get','k'], 'head'], paint:{'circle-radius':10, 'circle-color':'#ef4444', 'circle-stroke-color':'#ffffff', 'circle-stroke-width':3}});
+  }
+  applyTerrain();
 }
 
 function clearTrack(){
-  if (mapReady && map.getSource('trk')) map.getSource('trk').setData({type:'FeatureCollection', features:[]});
+  if (mapReady && map.getSource('trk')) map.getSource('trk').setData(EMPTY_FC);
+  flagMarkers.forEach(function(m){ m.remove(); }); flagMarkers = [];
 }
 
 function drawTrack(fit){
@@ -778,11 +1088,20 @@ function drawTrack(fit){
   var pts = detail.track.map(function(p){ return [p.lon, p.lat]; });
   if (pts.length > 1) feats.push({type:'Feature', properties:{k:'line'}, geometry:{type:'LineString', coordinates:pts}});
   detail.records.forEach(function(r){ if (r.lat != null && r.lon != null) feats.push({type:'Feature', properties:{k:'photo'}, geometry:{type:'Point', coordinates:[r.lon, r.lat]}}); });
-  detail.events.forEach(function(e){ if (e.type === 'STOP_START' && e.lat != null && e.lon != null) feats.push({type:'Feature', properties:{k:'stop'}, geometry:{type:'Point', coordinates:[e.lon, e.lat]}}); });
+  var stopList = tour ? tour.stops : detail.events.filter(function(e){ return e.type === 'STOP_START' && e.lat != null && e.lon != null; });
+  stopList.forEach(function(x, i){ feats.push({type:'Feature', properties:{k:'stop', n:i + 1}, geometry:{type:'Point', coordinates:[x.lon, x.lat]}}); });
   map.getSource('trk').setData({type:'FeatureCollection', features:feats});
+
+  flagMarkers.forEach(function(m){ m.remove(); }); flagMarkers = [];
+  if (pts.length > 1){
+    [[pts[0], 'انطلاق', '#2e9f5b'], [pts[pts.length - 1], 'آخر موقع', '#d7263d']].forEach(function(f){
+      var el = h('div', {class:'flag', text:f[1], style:'background:' + f[2]});
+      flagMarkers.push(new maplibregl.Marker({element:el, anchor:'bottom'}).setLngLat(f[0]).addTo(map));
+    });
+  }
   if (fit && pts.length){
     var b = new maplibregl.LngLatBounds(pts[0], pts[0]); pts.forEach(function(p){ b.extend(p); });
-    map.fitBounds(b, {padding:60, maxZoom:17, duration:600});
+    map.fitBounds(b, {padding:70, maxZoom:17, duration:600});
   }
 }
 

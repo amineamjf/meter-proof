@@ -29,11 +29,15 @@ jobs:
         run: |
           set -e
           B="${GITHUB_REF_NAME//\//-}"
-          mkdir -p /tmp/shots/$B && cp app/build/screens/* /tmp/shots/$B/ || echo "no screens"
-          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
-          git fetch origin ci-screens || true
-          git checkout -B ci-screens $(git rev-parse --verify -q origin/ci-screens || echo HEAD)
-          if ! git rev-parse --verify -q origin/ci-screens >/dev/null; then git checkout --orphan tmp-shots; git rm -rf . >/dev/null; git branch -M ci-screens; fi
-          rm -rf "$B"; cp -r /tmp/shots/$B "$B"
-          git add "$B"; git commit -m "screens for $B @ $GITHUB_SHA" || true
-          git push origin ci-screens
+          URL="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          mkdir -p /tmp/pub && cd /tmp/pub
+          git init -q . && git config user.name ci && git config user.email ci@users.noreply.github.com
+          if git ls-remote --exit-code --heads "$URL" ci-screens >/dev/null 2>&1; then
+            git fetch -q "$URL" ci-screens && git checkout -q -B ci-screens FETCH_HEAD
+          else
+            git checkout -q --orphan ci-screens
+          fi
+          rm -rf "$B" && mkdir -p "$B"
+          cp "$GITHUB_WORKSPACE"/app/build/screens/* "$B"/ || echo "no screens" > "$B/EMPTY.txt"
+          git add -A && git commit -q -m "screens for $B @ $GITHUB_SHA" || true
+          git push "$URL" ci-screens

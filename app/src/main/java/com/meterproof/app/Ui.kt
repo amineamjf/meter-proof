@@ -23,21 +23,26 @@ import android.widget.TextView
  */
 object Ui {
 
-    // ---- اللوحة
-    val BG = Color.parseColor("#FAF9F5")
+    // ---- اللوحة: هوية «مسح ميداني» (نفس ألوان لوحة المدير): كحلي عميق وأزرق إشارة وأخضر للحالة الحية.
+    val BG = Color.parseColor("#F1F4F7")
     val SURFACE = Color.parseColor("#FFFFFF")
-    val BORDER = Color.parseColor("#E8E6DC")
-    val INK = Color.parseColor("#141413")
-    val MUTED = Color.parseColor("#6E6D66")
-    val ACCENT = Color.parseColor("#BD5D3A")
-    val ACCENT_PRESSED = Color.parseColor("#A04B2C")
-    val ACCENT_SOFT = Color.parseColor("#F4E7E0")
-    val ACCENT_INK = Color.parseColor("#8F3F22")
-    val DANGER = Color.parseColor("#B3261E")
-    val DISABLED_FILL = Color.parseColor("#EFEDE6")
-    val DISABLED_INK = Color.parseColor("#A8A69D")
+    val BORDER = Color.parseColor("#DCE3E9")
+    val INK = Color.parseColor("#0E2A3B")
+    val MUTED = Color.parseColor("#5B6B78")
+    val ACCENT = Color.parseColor("#1769AA")
+    val ACCENT_PRESSED = Color.parseColor("#11507F")
+    val ACCENT_SOFT = Color.parseColor("#E1EDF7")
+    val ACCENT_INK = Color.parseColor("#0F4C7D")
+    val DANGER = Color.parseColor("#C62A3B")
+    val LIVE = Color.parseColor("#2E9F5B")
+    val LIVE_PRESSED = Color.parseColor("#23804A")
+    val WARN = Color.parseColor("#F2A900")
+    val NAVY = Color.parseColor("#0E2A3B")
+    val NAVY_SOFT = Color.parseColor("#1B4257")
+    val DISABLED_FILL = Color.parseColor("#E9EDF0")
+    val DISABLED_INK = Color.parseColor("#9AA6AF")
 
-    enum class Kind { PRIMARY, SECONDARY, TONAL, DANGER, GHOST }
+    enum class Kind { PRIMARY, SECONDARY, TONAL, DANGER, GHOST, SUCCESS }
 
     /** أيقونات الموارد (res/drawable/ic_*.xml). */
     object Icon {
@@ -103,12 +108,13 @@ object Ui {
         val stroke: Int
         when (kind) {
             Kind.PRIMARY -> { fill = ACCENT; pressed = ACCENT_PRESSED; ink = Color.WHITE; stroke = 0 }
-            Kind.SECONDARY -> { fill = SURFACE; pressed = Color.parseColor("#F1EFE7"); ink = INK; stroke = BORDER }
-            Kind.TONAL -> { fill = ACCENT_SOFT; pressed = Color.parseColor("#EBD5CB"); ink = ACCENT_INK; stroke = 0 }
-            Kind.DANGER -> { fill = SURFACE; pressed = Color.parseColor("#FBE9E7"); ink = DANGER; stroke = Color.parseColor("#E6B8B3") }
+            Kind.SUCCESS -> { fill = LIVE; pressed = LIVE_PRESSED; ink = Color.WHITE; stroke = 0 }
+            Kind.SECONDARY -> { fill = SURFACE; pressed = Color.parseColor("#E8EEF2"); ink = INK; stroke = BORDER }
+            Kind.TONAL -> { fill = ACCENT_SOFT; pressed = Color.parseColor("#CFE2F2"); ink = ACCENT_INK; stroke = 0 }
+            Kind.DANGER -> { fill = SURFACE; pressed = Color.parseColor("#FBE9EB"); ink = DANGER; stroke = Color.parseColor("#EBB9BF") }
             Kind.GHOST -> { fill = Color.TRANSPARENT; pressed = Color.parseColor("#14000000"); ink = INK; stroke = 0 }
         }
-        val radius = 12
+        val radius = 14
         val normal = shape(c, fill, radius, stroke)
         val off = shape(c, DISABLED_FILL, radius)
         val states = StateListDrawable().apply {
@@ -128,8 +134,8 @@ object Ui {
                 intArrayOf(DISABLED_INK, ink)
             )
         )
-        b.minHeight = dp(c, if (compact) 40 else 48)
-        b.minimumHeight = dp(c, if (compact) 40 else 48)
+        b.minHeight = dp(c, if (compact) 42 else 52)
+        b.minimumHeight = dp(c, if (compact) 42 else 52)
         b.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8))
         b.gravity = Gravity.CENTER_VERTICAL or Gravity.START
         if (icon != null) {
@@ -156,8 +162,8 @@ object Ui {
     /** بطاقة بيضاء بحد رفيع، رأسية. */
     fun card(c: Context): LinearLayout = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
-        background = shape(c, SURFACE, 16, BORDER)
-        setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 16))
+        background = shape(c, SURFACE, 20, BORDER)
+        setPadding(dp(c, 18), dp(c, 16), dp(c, 18), dp(c, 18))
     }
 
     /**
@@ -186,14 +192,75 @@ object Ui {
         try {
             val w = activity.window
             w.setBackgroundDrawable(ColorDrawable(BG))
-            w.statusBarColor = BG
+            w.statusBarColor = NAVY
             w.navigationBarColor = BG
             w.decorView.systemUiVisibility = w.decorView.systemUiVisibility or
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             skin(w.decorView)
         } catch (e: Exception) {
             // الشكل لا يُسقط الشاشة
         }
+    }
+
+    /** حبة حالة صغيرة (نقطة ملوّنة + نص). */
+    fun pill(c: Context, text: String, dot: Int, fill: Int, ink: Int): TextView = TextView(c).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(ink)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        background = shape(c, fill, 20)
+        setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6))
+        gravity = Gravity.CENTER_VERTICAL
+        val d = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot); setSize(dp(c, 9), dp(c, 9)) }
+        setCompoundDrawablesRelative(d, null, null, null)
+        compoundDrawablePadding = dp(c, 8)
+    }
+
+    /** مربع إحصاء: رقم كبير وتحته وصف. [value] و[caption] يُحدَّثان لاحقًا من الخارج. */
+    class Stat(c: Context, dark: Boolean) {
+        val value = TextView(c).apply {
+            textSize = 24f
+            setTextColor(if (dark) Color.WHITE else INK)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        val caption = TextView(c).apply {
+            textSize = 12f
+            setTextColor(if (dark) Color.parseColor("#A9C2D3") else MUTED)
+            gravity = Gravity.CENTER
+        }
+        val view = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            background = shape(c, if (dark) NAVY_SOFT else BG, 14)
+            setPadding(dp(c, 8), dp(c, 12), dp(c, 8), dp(c, 10))
+            addView(value)
+            addView(caption)
+        }
+    }
+
+    /** بلاطة اختصار: أيقونة فوق نص، تُصفّ اثنتين في الصف. */
+    fun tile(c: Context, text: String, icon: Int, onClick: () -> Unit): LinearLayout = LinearLayout(c).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        val mask = shape(c, Color.WHITE, 16)
+        background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#14000000")), shape(c, BG, 16), mask)
+        setPadding(dp(c, 10), dp(c, 16), dp(c, 10), dp(c, 14))
+        isClickable = true
+        isFocusable = true
+        contentDescription = text
+        setOnClickListener { onClick() }
+        addView(android.widget.ImageView(c).apply {
+            setImageDrawable(icon(c, icon, ACCENT, 26))
+        }, LinearLayout.LayoutParams(dp(c, 26), dp(c, 26)))
+        addView(TextView(c).apply {
+            this.text = text
+            textSize = 14f
+            setTextColor(INK)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(c, 8), 0, 0)
+        })
     }
 
     @Suppress("unused")

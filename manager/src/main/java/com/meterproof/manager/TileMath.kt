@@ -43,7 +43,7 @@ internal object TileMath {
         return floor((1.0 - asinh(tan(la)) / PI) / 2.0 * n).toInt().coerceIn(0, n - 1)
     }
 
-    /** كل بلاطات المنطقة للمستويات [minZ..maxZ] (z أكبر من حد الطبقة يُتجاوز). */
+    /** كل بلاطات المنطقة من المستوى الأدنى إلى الأعلى (ما فوق حد الطبقة يُتجاوز). */
     fun tiles(kind: String, west: Double, south: Double, east: Double, north: Double, minZ: Int, maxZ: Int): Sequence<Tile> = sequence {
         for (z in minZ..minOf(maxZ, maxZoom(kind))) {
             val x0 = tx(west, z); val x1 = tx(east, z)

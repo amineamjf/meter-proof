@@ -42,6 +42,10 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true // لقطات الشاشات في CI (Robolectric)
+    }
 }
 
 dependencies {
@@ -69,4 +73,5 @@ dependencies {
 
     // اختبارات الوحدة للمنطق النقي (التوقف والحركة وملخص اليوم)
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.13")
 }

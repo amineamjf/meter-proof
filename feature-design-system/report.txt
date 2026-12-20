@@ -1,0 +1,8 @@
+OK main 1080x2911
+OK sync 1080x918
+OK gallery 1080x2400
+OK instructions 1080x2400
+OK evidence 1080x2400
+OK round 1080x2400
+OK training 1080x2400
+OK routeexport 1080x956

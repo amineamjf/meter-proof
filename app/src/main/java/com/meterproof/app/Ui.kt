@@ -211,7 +211,7 @@ object Ui {
         background = shape(c, fill, 20)
         setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6))
         gravity = Gravity.CENTER_VERTICAL
-        val d = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot); setSize(dp(c, 9), dp(c, 9)) }
+        val d = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot); setSize(dp(c, 9), dp(c, 9)); setBounds(0, 0, dp(c, 9), dp(c, 9)) }
         setCompoundDrawablesRelative(d, null, null, null)
         compoundDrawablePadding = dp(c, 8)
     }

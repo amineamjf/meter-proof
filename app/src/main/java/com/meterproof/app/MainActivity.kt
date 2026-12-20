@@ -546,7 +546,7 @@ class MainActivity : Activity() {
             settings.active -> Ui.LIVE
             else -> Color.parseColor("#8A949B")
         }
-        val d = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot); setSize(dp(9), dp(9)) }
+        val d = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot); setSize(dp(9), dp(9)); setBounds(0, 0, dp(9), dp(9)) }
         pill.setCompoundDrawablesRelative(d, null, null, null)
         statPhotos?.value?.text = store.count().toString()
         statPoints?.value?.text = store.trackPointCount().toString()
@@ -574,7 +574,7 @@ class MainActivity : Activity() {
         card.setPadding(dp(18), dp(18), dp(18), dp(16))
         val heading = (0 until card.childCount).map { card.getChildAt(it) }
             .firstOrNull { it.tag == HEADING_TAG } as? TextView
-        heading?.apply { text = "MeterProof"; setTextColor(Color.WHITE); textSize = 20f }
+        heading?.apply { text = "MeterProof"; setTextColor(Color.WHITE); textSize = 20f; textDirection = View.TEXT_DIRECTION_RTL }
         val pill = Ui.pill(this, "", Color.parseColor("#8A949B"), Color.parseColor("#1B4257"), Color.WHITE)
         heroPill = pill
         val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

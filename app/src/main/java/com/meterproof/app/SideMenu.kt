@@ -62,13 +62,13 @@ class SideMenu(
         val bar = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Ui.BG)
-            setPadding(dp(8), dp(28), dp(12), dp(8))
+            setBackgroundColor(Ui.NAVY)
+            setPadding(dp(8), dp(28), dp(12), dp(10))
         }
         bar.addView(
             Button(activity).apply {
                 Ui.style(this, Ui.Kind.GHOST, null, compact = true)
-                setCompoundDrawablesRelative(Ui.icon(activity, Ui.Icon.MENU, cInk, 24), null, null, null)
+                setCompoundDrawablesRelative(Ui.icon(activity, Ui.Icon.MENU, Color.WHITE, 24), null, null, null)
                 setPadding(dp(14), 0, 0, 0)
                 contentDescription = "القائمة"
                 setOnClickListener { toggle() }
@@ -76,8 +76,9 @@ class SideMenu(
             LinearLayout.LayoutParams(dp(52), dp(44))
         )
         titleView.apply {
-            textSize = 18f
+            textSize = 19f
             Ui.styleHeading(this)
+            setTextColor(Color.WHITE)
             setPadding(dp(4), 0, 0, 0)
         }
         bar.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

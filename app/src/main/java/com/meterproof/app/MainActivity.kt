@@ -51,6 +51,11 @@ class MainActivity : Activity() {
     private lateinit var startField: EditText
     private lateinit var endField: EditText
     private lateinit var pauseButton: Button
+    private var heroPill: TextView? = null
+    private var statPhotos: Ui.Stat? = null
+    private var statPoints: Ui.Stat? = null
+    private var statLast: Ui.Stat? = null
+    private var permsView: TextView? = null
     private lateinit var exportButton: Button
     private lateinit var mapView: TrackMapView
     private lateinit var stopField: EditText
@@ -356,6 +361,10 @@ class MainActivity : Activity() {
         groupIntoCards(col)
         val cards = (0 until col.childCount).map { col.getChildAt(it) }
         col.removeAllViews()
+        if (cards.size == NavPages.SECTIONS.size) {
+            (cards[NavPages.SECTIONS.indexOf(NavPages.Section.HEADER)] as? LinearLayout)?.let { dressHeader(it) }
+            (cards[NavPages.SECTIONS.indexOf(NavPages.Section.SESSION)] as? LinearLayout)?.let { dressSession(it) }
+        }
 
         fun pageContainer() = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -412,12 +421,23 @@ class MainActivity : Activity() {
     private fun buildShortcutsCard(): View {
         val sc = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         sc.addView(label("اختصارات", true))
-        sc.addView(button("الخارطة بملء الشاشة", Ui.Kind.SECONDARY, Ui.Icon.MAP) { startActivity(Intent(this, MapActivity::class.java)) })
-        sc.addView(button("معرض الصور وتصنيفها للتدريب", Ui.Kind.SECONDARY, Ui.Icon.PHOTOS) { startActivity(Intent(this, PhotoGalleryActivity::class.java)) })
-        sc.addView(button("جولة العدادات", Ui.Kind.SECONDARY, Ui.Icon.PIN) { startActivity(Intent(this, RoundActivity::class.java)) })
-        sc.addView(button("كشف تسليم الفواتير", Ui.Kind.SECONDARY, Ui.Icon.SPARKLE) { startActivity(Intent(this, DeliveryActivity::class.java)) })
-        sc.addView(button("التصدير والتحقق", Ui.Kind.SECONDARY, Ui.Icon.EXPORT) { menu?.show(NavPages.Page.EXPORT.id) })
-        sc.addView(button("الإعدادات", Ui.Kind.SECONDARY, Ui.Icon.SETTINGS) { menu?.show(NavPages.Page.SETTINGS.id) })
+        val items = listOf(
+            Triple("الخارطة", Ui.Icon.MAP) { startActivity(Intent(this, MapActivity::class.java)) },
+            Triple("معرض الصور", Ui.Icon.PHOTOS) { startActivity(Intent(this, PhotoGalleryActivity::class.java)) },
+            Triple("جولة العدادات", Ui.Icon.PIN) { startActivity(Intent(this, RoundActivity::class.java)) },
+            Triple("كشف الفواتير", Ui.Icon.SPARKLE) { startActivity(Intent(this, DeliveryActivity::class.java)) },
+            Triple("التصدير والتحقق", Ui.Icon.EXPORT) { menu?.show(NavPages.Page.EXPORT.id) },
+            Triple("الإعدادات", Ui.Icon.SETTINGS) { menu?.show(NavPages.Page.SETTINGS.id) }
+        )
+        items.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { k, (t, ic, act) ->
+                row.addView(Ui.tile(this, t, ic) { act() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (k > 0) marginStart = dp(10)
+                })
+            }
+            sc.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        }
         groupIntoCards(sc)
         val card = sc.getChildAt(0)
         sc.removeView(card)
@@ -476,6 +496,7 @@ class MainActivity : Activity() {
             sb.append("⚠ آخر خطأ: ").append(settings.lastError).append("\n")
         }
         statusView.text = sb.toString()
+        updateHero(bg, notif, battery, last)
 
         pauseButton.text = if (settings.paused) "استئناف التصوير" else "إيقاف مؤقت"
         updateTileUi()
@@ -509,6 +530,103 @@ class MainActivity : Activity() {
             mapView.setSelected(imageIndex)
             renderSummary()
         }
+    }
+
+    /** البطاقة العليا: حالة الجلسة وأرقام اليوم والصلاحيات الناقصة (نفس بيانات النص التفصيلي). */
+    private fun updateHero(bg: Boolean, notif: Boolean, battery: Boolean, last: Long?) {
+        val pill = heroPill ?: return
+        val state = when {
+            settings.active && settings.paused -> "إيقاف مؤقت"
+            settings.active -> "الجلسة نشطة"
+            else -> "الجلسة متوقفة"
+        }
+        pill.text = state
+        val dot = when {
+            settings.active && settings.paused -> Ui.WARN
+            settings.active -> Ui.LIVE
+            else -> Color.parseColor("#8A949B")
+        }
+        val d = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot); setSize(dp(9), dp(9)); setBounds(0, 0, dp(9), dp(9)) }
+        pill.setCompoundDrawablesRelative(d, null, null, null)
+        statPhotos?.value?.text = store.count().toString()
+        statPoints?.value?.text = store.trackPointCount().toString()
+        statLast?.value?.text = if (last != null) SimpleDateFormat("HH:mm", Locale.US).format(Date(last)) else "—"
+        val missing = ArrayList<String>()
+        if (!has(Manifest.permission.CAMERA)) missing.add("الكاميرا")
+        if (!has(Manifest.permission.ACCESS_FINE_LOCATION)) missing.add("الموقع")
+        if (!bg) missing.add("الموقع طوال الوقت")
+        if (!notif) missing.add("الإشعارات")
+        if (!battery) missing.add("استثناء البطارية")
+        permsView?.apply {
+            if (missing.isEmpty()) {
+                text = "✓ كل الصلاحيات مكتملة"
+                setTextColor(Color.parseColor("#7FE0A5"))
+            } else {
+                text = "ناقص: " + missing.joinToString("، ") + "  (من «الإعداد الأول» في الإعدادات)"
+                setTextColor(Color.parseColor("#FFD36B"))
+            }
+        }
+    }
+
+    /** يحوّل بطاقة الرأس إلى بطاقة حالة كحلية بحبة حالة وثلاثة أرقام، ويطوي النص التفصيلي. */
+    private fun dressHeader(card: LinearLayout) {
+        card.background = rounded(Ui.NAVY, 22)
+        card.setPadding(dp(18), dp(18), dp(18), dp(16))
+        val heading = (0 until card.childCount).map { card.getChildAt(it) }
+            .firstOrNull { it.tag == HEADING_TAG } as? TextView
+        heading?.apply { text = "MeterProof"; setTextColor(Color.WHITE); textSize = 20f; textDirection = View.TEXT_DIRECTION_RTL }
+        val pill = Ui.pill(this, "", Color.parseColor("#8A949B"), Color.parseColor("#1B4257"), Color.WHITE)
+        heroPill = pill
+        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val a = Ui.Stat(this, true).also { it.caption.text = "صور محفوظة"; statPhotos = it }
+        val b = Ui.Stat(this, true).also { it.caption.text = "نقاط المسار"; statPoints = it }
+        val c = Ui.Stat(this, true).also { it.caption.text = "آخر صورة"; statLast = it }
+        listOf(a, b, c).forEachIndexed { i, st ->
+            stats.addView(st.view, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i > 0) marginStart = dp(8)
+            })
+        }
+        val perms = TextView(this).apply { textSize = 13f; setPadding(0, dp(12), 0, 0) }
+        permsView = perms
+        val details = TextView(this).apply {
+            text = "عرض تفاصيل الحالة"
+            textSize = 13f
+            setTextColor(Color.parseColor("#A9C2D3"))
+            setPadding(0, dp(12), 0, dp(4))
+            setOnClickListener {
+                val show = statusView.visibility != View.VISIBLE
+                statusView.visibility = if (show) View.VISIBLE else View.GONE
+                text = if (show) "إخفاء التفاصيل" else "عرض تفاصيل الحالة"
+            }
+        }
+        statusView.setTextColor(Color.parseColor("#D3E2EC"))
+        statusView.visibility = View.GONE
+        val idx = card.indexOfChild(statusView)
+        // الترتيب: عنوان، حبة الحالة، أرقام، صلاحيات، رابط التفاصيل، ثم النص التفصيلي
+        card.removeView(statusView)
+        card.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        card.addView(stats)
+        card.addView(perms)
+        card.addView(details)
+        card.addView(statusView)
+    }
+
+    /** بطاقة الجلسة: بدء وإيقاف جنبًا إلى جنب بزر أخضر كبير للبدء. */
+    private fun dressSession(card: LinearLayout) {
+        val kids = (0 until card.childCount).map { card.getChildAt(it) }
+        val btns = kids.filterIsInstance<Button>()
+        if (btns.size < 2) return
+        val start = btns[0]
+        val stop = btns[1]
+        Ui.style(start, Ui.Kind.SUCCESS, Ui.Icon.PLAY)
+        card.removeView(start)
+        card.removeView(stop)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        (start.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
+        (stop.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
+        row.addView(start, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(stop, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+        card.addView(row, 1)
     }
 
     private fun motionStateText(): String = when {

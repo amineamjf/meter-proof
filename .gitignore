@@ -5,6 +5,9 @@
 .DS_Store
 /build/
 /app/build/
+/manager/build/
+/manager/src/main/assets/map/*
+!/manager/src/main/assets/map/.gitkeep
 *.jks
 *.keystore
 # استثناء واحد مقصود: مفتاح تصحيح ثابت (كلمة سره "android") كي توقَّع كل بناءات GitHub بالتوقيع نفسه

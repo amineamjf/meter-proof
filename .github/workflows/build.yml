@@ -41,6 +41,11 @@ jobs:
           tar xzf ./*.tgz
           cp package/mapbox-gl-rtl-text.min.js "$GITHUB_WORKSPACE/app/src/main/assets/map3d/rtl.js"
 
+      - name: Bundle MapLibre GL JS for the manager app
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/manager/src/main/assets/map"
+          cp "$GITHUB_WORKSPACE/app/src/main/assets/map3d/maplibre-gl.js" "$GITHUB_WORKSPACE/app/src/main/assets/map3d/maplibre-gl.css" "$GITHUB_WORKSPACE/manager/src/main/assets/map/"
+
       - name: Unit tests
         run: gradle testDebugUnitTest --stacktrace
 
@@ -65,5 +70,21 @@ jobs:
         with:
           name: meterproof-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Verify manager APK signature
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER=$(ls -d "$SDK"/build-tools/*/apksigner | sort -V | tail -1)
+          APK=$(ls manager/build/outputs/apk/debug/*.apk | head -1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee cert-mgr.txt
+          grep -qi "SHA-256 digest: 13f2f6b5b0af1678db41b19a8f66c5656b0cd834d0c17f2ed630927fa9aad937" cert-mgr.txt
+
+      - name: Upload manager APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: meterproof-manager-apk
+          path: manager/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30

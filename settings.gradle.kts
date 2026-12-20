@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "MeterProof"
 include(":app")
+include(":manager")

@@ -312,6 +312,20 @@ async function admin(req: Request, url: URL, path: string): Promise<Response> {
     return json({ devices: list });
   }
 
+  if (path === "/admin/stats" && req.method === "GET") {
+    const { data, error } = await sb.rpc("mp_stats");
+    if (error) return json({ error: "server_error" }, 500);
+    return json(data);
+  }
+
+  if (path === "/admin/days" && req.method === "GET") {
+    const device = url.searchParams.get("device") ?? "";
+    if (!UUID_RE.test(device)) return json({ error: "bad_device" }, 400);
+    const { data, error } = await sb.rpc("mp_days", { p_device: device });
+    if (error) return json({ error: "server_error" }, 500);
+    return json({ days: data ?? [] });
+  }
+
   if ((path === "/admin/track" || path === "/admin/events" || path === "/admin/records") && req.method === "GET") {
     const device = url.searchParams.get("device") ?? "";
     if (!UUID_RE.test(device)) return json({ error: "bad_device" }, 400);

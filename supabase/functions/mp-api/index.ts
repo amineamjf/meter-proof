@@ -318,6 +318,15 @@ async function admin(req: Request, url: URL, path: string): Promise<Response> {
     return json(data);
   }
 
+  if (path === "/admin/heat" && req.method === "GET") {
+    const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days") ?? "7") || 7));
+    const to = new Date(Date.now() + 86400000).toISOString();
+    const from = new Date(Date.now() - days * 86400000).toISOString();
+    const { data, error } = await sb.rpc("mp_heat", { p_from: from, p_to: to });
+    if (error) return json({ error: "server_error" }, 500);
+    return json({ cells: data ?? [], days });
+  }
+
   if (path === "/admin/days" && req.method === "GET") {
     const device = url.searchParams.get("device") ?? "";
     if (!UUID_RE.test(device)) return json({ error: "bad_device" }, 400);
@@ -336,8 +345,8 @@ async function admin(req: Request, url: URL, path: string): Promise<Response> {
     const cols = path === "/admin/track"
       ? "t,lat,lon,acc,reason,flags"
       : path === "/admin/events"
-      ? "event_id,type,t,lat,lon,acc,detail,hash"
-      : "record_id,t,lat,lon,acc,mode,sha,flags,meter";
+      ? "event_id,type,t,lat,lon,acc,detail,prev,hash"
+      : "record_id,t,lat,lon,acc,mode,sha,prev,hash,flags,meter";
     const { data, error } = await sb
       .from(table).select(cols)
       .eq("device_id", device).gte("t", from).lt("t", to)

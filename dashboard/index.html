@@ -156,6 +156,16 @@ aside{background:var(--panel);border-inline-end:1px solid var(--line);overflow:a
   header{gap:10px}
 }
 @media (prefers-reduced-motion: reduce){ *{transition:none!important} }
+
+/* ملف الإثبات والطباعة */
+#printRep{display:none;font-family:'IBM Plex Sans Arabic',sans-serif;color:#111;background:#fff;padding:24px;direction:rtl}
+#printRep h1{font-size:22px;margin:0 0 4px}#printRep h2{font-size:15px;margin:18px 0 6px}
+#printRep table{border-collapse:collapse;width:100%;font-size:12px}#printRep td,#printRep th{border:1px solid #999;padding:4px 6px;text-align:right}
+#printRep .mono{font-family:monospace;font-size:10px;word-break:break-all;direction:ltr;text-align:left}
+#printRep .ok{color:#1b7a43;font-weight:700}#printRep .bad{color:#c0182d;font-weight:700}
+.proof-res{margin:8px 0 0;padding:0;list-style:none;font-size:13px;line-height:1.7}
+.proof-res .good{color:var(--live,#2e9f5b)}.proof-res .badx{color:var(--lost,#d7263d);font-weight:700}
+@media print{body>*:not(#printRep){display:none!important}#printRep{display:block}}
 </style>
 </head>
 <body>
@@ -424,6 +434,7 @@ function renderSide(){
   var listEl = h('div', {class:'list', id:'list'});
   side.appendChild(listEl);
   renderList(listEl);
+  side.appendChild(heatBox());
 }
 
 function renderList(listEl){
@@ -588,6 +599,7 @@ function renderDetail(side){
 
   // الجولة
   side.appendChild(tourSection(d));
+  side.appendChild(proofSection(d));
 
   // مؤشرات التلاعب
   var tampers = ev.filter(function(e){ return e.type === 'TAMPER'; });
@@ -927,6 +939,189 @@ function tourSection(d){
   return box;
 }
 
+
+// ---- ملف الإثبات: إعادة حساب بصمات السلسلة في المتصفح (نفس صيغة التطبيق) وتقرير للطباعة
+function toMs(iso){ return String(new Date(iso).getTime()); }
+function fNumJ(v){ if (v === null || v === undefined || v === '') return ''; var s = String(v); return /^-?\d+$/.test(s) ? s + '.0' : s; }
+function recHashStr(r){
+  var p = [r.record_id, toMs(r.t), fNumJ(r.lat), fNumJ(r.lon), fNumJ(r.acc), r.mode || '', r.sha || '', r.prev || ''];
+  var fl = r.flags || '', m = r.meter || '';
+  if (fl || m) p.push(fl);
+  if (m) p.push('m=' + m);
+  return p.join('|');
+}
+function evHashStr(e){
+  return ['EV', e.event_id, e.type, toMs(e.t), fNumJ(e.lat), fNumJ(e.lon), fNumJ(e.acc), e.detail || '', e.prev || ''].join('|');
+}
+function sha256hex(str){
+  if (!(window.crypto && crypto.subtle)) return Promise.reject(new Error('المتصفح لا يدعم التحقق هنا. افتح الملف في Chrome.'));
+  return crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)).then(function(b){
+    return Array.prototype.map.call(new Uint8Array(b), function(x){ return ('0' + x.toString(16)).slice(-2); }).join('');
+  });
+}
+/** يتحقق من صحة كل بصمة (حقول السجل + السابق) ومن اتصال كل سجل بما قبله. */
+function verifyChain(rows, strFn){
+  var res = {n: rows.length, bad: 0, nohash: 0, breaks: 0, first: rows.length ? rows[0].hash : null, last: rows.length ? rows[rows.length - 1].hash : null};
+  return Promise.all(rows.map(function(r){ return r.hash ? sha256hex(strFn(r)) : Promise.resolve(null); })).then(function(hs){
+    rows.forEach(function(r, i){
+      if (!r.hash){ res.nohash++; return; }
+      if (hs[i] !== r.hash) res.bad++;
+      if (i > 0 && rows[i - 1].hash && r.prev !== rows[i - 1].hash) res.breaks++;
+    });
+    return res;
+  });
+}
+var proof = null; // {key, rec, ev, at}
+function proofKey(){ return selectedId + '|' + dayStr; }
+function runProof(){
+  var rc = detail.records, ev = detail.events;
+  return Promise.all([verifyChain(rc, recHashStr), verifyChain(ev, evHashStr)]).then(function(r){
+    proof = {key: proofKey(), rec: r[0], ev: r[1], at: new Date(), more: detail.more};
+    return proof;
+  });
+}
+function proofLines(pr){
+  function one(name, x){
+    if (!x.n) return {ok:true, text: name + ': لا سجلات في هذا اليوم.'};
+    var ok = x.bad === 0 && x.breaks === 0 && x.nohash === 0;
+    var t = name + ': ' + x.n + ' سجل. ';
+    if (ok) t += 'كل البصمات سليمة والسلسلة متصلة.';
+    else {
+      var a = [];
+      if (x.bad) a.push(x.bad + ' بصمة لا تطابق محتواها (تعديل محتمل)');
+      if (x.breaks) a.push(x.breaks + ' انقطاع في الاتصال بالسجل السابق (سجل ناقص أو محذوف أو لم يصل بعد)');
+      if (x.nohash) a.push(x.nohash + ' بلا بصمة');
+      t += a.join('، ') + '.';
+    }
+    return {ok:ok, text:t};
+  }
+  var out = [one('الصور', pr.rec), one('الأحداث', pr.ev)];
+  if (pr.more) out.push({ok:false, text:'اليوم كبير: التحقق شمل الجزء المعروض فقط.'});
+  return out;
+}
+function proofSection(d){
+  var box = sec('ملف الإثبات', false);
+  box.appendChild(h('div', {class:'note', text:'يعيد حساب بصمة كل صورة وحدث في متصفحك ويتأكد أن السلسلة متصلة، فيُكشف أي تعديل على السجلات بعد رفعها. لا يثبت أن الصورة صحيحة المحتوى، بل أنها لم تُغيَّر بعد تسجيلها.'}));
+  var out = h('ul', {class:'proof-res'});
+  function showRes(){
+    out.textContent = '';
+    if (proof && proof.key === proofKey()) proofLines(proof).forEach(function(l){ out.appendChild(h('li', {class: l.ok ? 'good' : 'badx', text:(l.ok ? '✔ ' : '✖ ') + l.text})); });
+  }
+  var vb = h('button', {class:'chip', type:'button'}, 'تحقق من سلامة سجلات اليوم');
+  vb.addEventListener('click', function(){
+    vb.disabled = true;
+    runProof().then(showRes).catch(function(e){ out.textContent = ''; out.appendChild(h('li', {class:'badx', text:e.message})); }).then(function(){ vb.disabled = false; });
+  });
+  var pb = h('button', {class:'chip', type:'button'}, 'تقرير الجولة للطباعة / PDF');
+  pb.addEventListener('click', function(){ printReport(d); });
+  box.appendChild(h('div', {class:'chips', style:'margin:8px 0'}, vb, pb));
+  box.appendChild(out);
+  showRes();
+  return box;
+}
+function routeSvg(){
+  var pts = detail.track.map(function(p){ return [Number(p.lon), Number(p.lat)]; }).filter(function(p){ return isFinite(p[0]) && isFinite(p[1]); });
+  if (pts.length < 2) return null;
+  var W = 720, H = 380, pad = 24;
+  var la0 = Math.min.apply(null, pts.map(function(p){ return p[1]; })), la1 = Math.max.apply(null, pts.map(function(p){ return p[1]; }));
+  var lo0 = Math.min.apply(null, pts.map(function(p){ return p[0]; })), lo1 = Math.max.apply(null, pts.map(function(p){ return p[0]; }));
+  var k = Math.cos(((la0 + la1) / 2) * Math.PI / 180);
+  var w = Math.max((lo1 - lo0) * k, 1e-6), hh = Math.max(la1 - la0, 1e-6);
+  var sc = Math.min((W - 2 * pad) / w, (H - 2 * pad) / hh);
+  var ox = (W - w * sc) / 2, oy = (H - hh * sc) / 2;
+  function X(lo){ return (ox + (lo - lo0) * k * sc).toFixed(1); }
+  function Y(la){ return (H - oy - (la - la0) * sc).toFixed(1); }
+  var NS = 'http://www.w3.org/2000/svg';
+  var svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('width', '100%');
+  svg.style.cssText = 'border:1px solid #999;background:#f7f7f4';
+  function mk(tag, attrs, txt){ var e = document.createElementNS(NS, tag); Object.keys(attrs).forEach(function(a){ e.setAttribute(a, attrs[a]); }); if (txt) e.textContent = txt; svg.appendChild(e); return e; }
+  mk('polyline', {points: pts.map(function(p){ return X(p[0]) + ',' + Y(p[1]); }).join(' '), fill:'none', stroke:'#1769aa', 'stroke-width':2, 'stroke-linejoin':'round'});
+  (tour ? tour.stops : []).forEach(function(x, i){
+    mk('circle', {cx:X(x.lon), cy:Y(x.lat), r:9, fill:'#f2a900', stroke:'#fff', 'stroke-width':1.5});
+    mk('text', {x:X(x.lon), y:(Number(Y(x.lat)) + 4).toFixed(1), 'text-anchor':'middle', 'font-size':11, 'font-weight':700}, String(i + 1));
+  });
+  mk('circle', {cx:X(pts[0][0]), cy:Y(pts[0][1]), r:7, fill:'#2e9f5b', stroke:'#fff', 'stroke-width':2});
+  var e = pts[pts.length - 1];
+  mk('rect', {x:Number(X(e[0])) - 6, y:Number(Y(e[1])) - 6, width:12, height:12, fill:'#d7263d', stroke:'#fff', 'stroke-width':2});
+  return svg;
+}
+function printReport(d){
+  var old = document.getElementById('printRep'); if (old) old.remove();
+  var el = h('div', {id:'printRep'});
+  el.appendChild(h('h1', {text:'تقرير جولة ميدانية'}));
+  el.appendChild(h('div', {text:'العامل: ' + (d.worker_name || '—') + '   |   اليوم: ' + dayStr + '   |   أُعدّ في: ' + fmtDateTime(new Date().toISOString())}));
+  var run = proof && proof.key === proofKey() ? Promise.resolve(proof) : runProof().catch(function(){ return null; });
+  run.then(function(pr){
+    if (tour){
+      el.appendChild(h('h2', {text:'ملخص'}));
+      var ul = h('ul'); tour.lines.forEach(function(l){ ul.appendChild(h('li', {text: typeof l === 'string' ? l : l.text})); }); el.appendChild(ul);
+      var sv = routeSvg(); if (sv){ el.appendChild(h('h2', {text:'رسم المسار (أخضر: انطلاق، برتقالي: توقفات، أحمر: آخر موقع)'})); el.appendChild(sv); }
+      el.appendChild(h('h2', {text:'الجدول الزمني'}));
+      var tb = h('table'); tb.appendChild(h('tr', null, h('th', {text:'الوقت'}), h('th', {text:'الحدث'}), h('th', {text:'تفاصيل'}), h('th', {text:'الإحداثيات'})));
+      tour.items.forEach(function(it){
+        tb.appendChild(h('tr', null, h('td', {text:hhmm(it.t)}), h('td', {text:it.label}), h('td', {text:it.sub || ''}), h('td', {class:'mono', text:Number(it.lat).toFixed(5) + ', ' + Number(it.lon).toFixed(5)})));
+      });
+      el.appendChild(tb);
+    } else el.appendChild(h('p', {text:'لا مسار مسجّل في هذا اليوم.'}));
+    el.appendChild(h('h2', {text:'سلامة السجلات'}));
+    if (pr){
+      var ul2 = h('ul'); proofLines(pr).forEach(function(l){ ul2.appendChild(h('li', {class: l.ok ? 'ok' : 'bad', text:l.text})); }); el.appendChild(ul2);
+      [['الصور', pr.rec], ['الأحداث', pr.ev]].forEach(function(x){
+        if (!x[1].n) return;
+        el.appendChild(h('div', {text:'بصمة أول سجل في ' + x[0] + ':'})); el.appendChild(h('div', {class:'mono', text:x[1].first || '—'}));
+        el.appendChild(h('div', {text:'بصمة آخر سجل في ' + x[0] + ':'})); el.appendChild(h('div', {class:'mono', text:x[1].last || '—'}));
+      });
+    } else el.appendChild(h('p', {text:'تعذّر التحقق في هذا المتصفح.'}));
+    el.appendChild(h('p', {style:'font-size:11px;margin-top:16px', text:'ملاحظة: التحقق يكشف تعديل السجلات بعد رفعها ولا يثبت صحة محتوى الصور. مواقع GPS تقريبية بحسب دقة الهاتف.'}));
+    document.body.appendChild(el);
+    setTimeout(function(){ window.print(); }, 50);
+  });
+}
+
+// ---- خريطة حرارة لكل العمال
+var heatOn = false, heatDays = 7, heatFC = {type:'FeatureCollection', features:[]}, heatInfo = '';
+function applyHeat(){
+  if (!mapReady || !map.getLayer || !map.getLayer('heat-l')) return;
+  if (map.getSource('heat')) map.getSource('heat').setData(heatFC);
+  map.setLayoutProperty('heat-l', 'visibility', heatOn ? 'visible' : 'none');
+}
+function loadHeat(){
+  return api('/admin/heat?days=' + heatDays).then(function(j){
+    var cells = j.cells || [];
+    var workers = 0, pts = 0;
+    heatFC = {type:'FeatureCollection', features: cells.map(function(c){
+      pts += Number(c[2]); workers = Math.max(workers, Number(c[3]));
+      return {type:'Feature', properties:{n:Number(c[2]), w:Number(c[3])}, geometry:{type:'Point', coordinates:[Number(c[1]), Number(c[0])]}};
+    })};
+    heatInfo = cells.length ? (cells.length + ' خلية (~11 م)، ' + pts + ' نقطة، آخر ' + heatDays + ' يوم') : 'لا نقاط في هذه الفترة.';
+    applyHeat();
+    if (heatOn && cells.length && mapReady){
+      var lons = cells.map(function(c){ return c[1]; }), lats = cells.map(function(c){ return c[0]; });
+      try { map.fitBounds([[Math.min.apply(null, lons), Math.min.apply(null, lats)], [Math.max.apply(null, lons), Math.max.apply(null, lats)]], {padding:60, duration:600, maxZoom:16}); } catch(e){}
+    }
+  });
+}
+function heatBox(){
+  var box = sec('خريطة الحرارة (كل العمال)', false);
+  box.appendChild(h('div', {class:'note', text:'أين تركّز العمل وأين لم يمرّ أحد. الأسخن = نقاط أكثر. تجمع كل العمال معًا.'}));
+  var info = h('div', {class:'note', text:heatInfo});
+  var row = h('div', {class:'chips', style:'margin:8px 0'});
+  [1, 7, 30].forEach(function(n){
+    var b = h('button', {class:'chip' + (heatOn && heatDays === n ? ' on' : ''), type:'button'}, n === 1 ? 'اليوم' : n + ' يوم');
+    b.addEventListener('click', function(){
+      heatDays = n; heatOn = true;
+      info.textContent = 'جارٍ التحميل...';
+      loadHeat().then(function(){ info.textContent = heatInfo; renderSide(); }).catch(function(e){ info.textContent = e.message; });
+    });
+    row.appendChild(b);
+  });
+  var off = h('button', {class:'chip', type:'button'}, 'إخفاء');
+  off.addEventListener('click', function(){ heatOn = false; applyHeat(); renderSide(); });
+  row.appendChild(off);
+  box.appendChild(row); box.appendChild(info);
+  return box;
+}
+
 // ---- تشغيل الجولة: كاميرا تتبع بإمالة وتضاريس، بسرعة بصرية ثابتة على المسار
 var rp = {on:false, playing:false, frac:0, raf:0, last:0, cum:null, total:0, bearing:0};
 
@@ -1055,6 +1250,15 @@ function applyTerrain(){
 
 function ensureLayers(){
   if (!map || !map.getStyle()) return;
+  if (!map.getSource('heat')){
+    map.addSource('heat', {type:'geojson', data:heatFC});
+    map.addLayer({id:'heat-l', type:'heatmap', source:'heat', layout:{visibility: heatOn ? 'visible' : 'none'}, paint:{
+      'heatmap-weight':['interpolate', ['linear'], ['get','n'], 1, .15, 30, 1],
+      'heatmap-radius':['interpolate', ['linear'], ['zoom'], 8, 6, 14, 22, 18, 40],
+      'heatmap-intensity':['interpolate', ['linear'], ['zoom'], 8, .6, 16, 2],
+      'heatmap-opacity':.8,
+      'heatmap-color':['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', .2, '#2c7bb6', .4, '#00a6ca', .6, '#fdd835', .8, '#f57c00', 1, '#d7263d']}});
+  }
   if (!map.getSource('trk')){
     try { if (map.addImage && !(map.hasImage && map.hasImage('arw'))) map.addImage('arw', arrowImage(), {pixelRatio:2}); } catch(e){}
     map.addSource('trk', {type:'geojson', lineMetrics:true, data:EMPTY_FC});

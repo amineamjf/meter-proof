@@ -182,6 +182,11 @@ aside{background:var(--panel);border-inline-end:1px solid var(--line);overflow:a
 #printRep .rep-note{border-inline-start:4px solid #f2a900;padding:4px 10px;background:#fff8e6}
 #printRep .rep-area{font-size:15px;font-weight:600}
 @page{size:A4;margin:10mm}
+.tk{margin:8px 0 2px}.tk-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.tk-pts{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+.tk-pts li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+.tk-dot{width:10px;height:10px;border-radius:50%;flex:none}
+.tk-name{background:none;border:0;color:var(--ink);font:inherit;cursor:pointer;padding:0;text-align:start}
 </style>
 </head>
 <body>
@@ -485,7 +490,7 @@ function renderList(listEl){
 
 function select(id){
   if (rp.on) stopReplay();
-  selectedId = id; detail = {track:[], events:[], records:[], more:false}; days = [];
+  selectedId = id; detail = {track:[], events:[], records:[], more:false}; days = []; taskData = [];
   addMode = false; cfgDirty = false; shownCode = null;
   var d = byId(id);
   // يوم افتراضي: آخر يوم فيه بيانات، لا «اليوم» الفارغ
@@ -494,7 +499,7 @@ function select(id){
   if (d && d.last_lat != null && mapReady) map.easeTo({center:[d.last_lon, d.last_lat], zoom:Math.max(map.getZoom(), 15)});
 }
 function byId(id){ for (var i = 0; i < devices.length; i++) if (devices[i].id === id) return devices[i]; return null; }
-function back(){ if (rp.on) stopReplay(); days = []; selectedId = null; addMode = false; cfgDirty = false; shownCode = null; clearTrack(); renderSide(); }
+function back(){ if (rp.on) stopReplay(); days = []; taskData = []; drawTasks(); selectedId = null; addMode = false; cfgDirty = false; shownCode = null; clearTrack(); renderSide(); }
 
 // ---------------------------------------------------------------- إضافة عامل
 function addWorkerForm(){
@@ -550,6 +555,7 @@ function loadDetail(first){
       detail = {track:res[0].rows, events:res[1].rows, records:res[2].rows, more: res[0].more || res[1].more || res[2].more};
       if (first){ cfgDirty = false; renderSide(); } else softRender();
       drawTrack(first);
+      loadTasks(id);
     }).catch(onFail);
 }
 
@@ -617,6 +623,7 @@ function renderDetail(side){
 
   // الجولة
   side.appendChild(tourSection(d));
+  side.appendChild(tasksSection(d));
   side.appendChild(proofSection(d));
   side.appendChild(offlineBox());
 
@@ -1398,6 +1405,160 @@ function offlineBox(){
 }
 
 
+
+// ---- مهام الجولة: يحدد المدير نقاطًا مسبقًا فتصل إلى هاتف العامل
+var taskData = [];
+var STATUS_AR = {PENDING:'لم يصل', ARRIVED:'وصل', DONE:'أُنجز', SKIPPED:'تُخطّي'};
+var STATUS_COLOR = {PENDING:'#8a949b', ARRIVED:'#f2a900', DONE:'#2e9f5b', SKIPPED:'#d7263d'};
+var taskDraft = {title:'', date:'', mode:'ASK', radius:30, lines:''}, pickOn = false, pickBar = null;
+
+function loadTasks(id){
+  if (!id) return Promise.resolve();
+  return api('/admin/tasks?device=' + encodeURIComponent(id)).then(function(j){
+    if (id !== selectedId) return;
+    taskData = j.tasks || [];
+    drawTasks(); softRender();
+  }).catch(function(e){ if (e && e.code === 401) onFail(e); });
+}
+
+function drawTasks(){
+  if (!mapReady || !map.getSource || !map.getSource('tsk2')) return;
+  var feats = [];
+  taskData.forEach(function(t){
+    (t.points || []).forEach(function(p){
+      feats.push({type:'Feature', properties:{n:p.idx, c:STATUS_COLOR[p.status] || '#8a949b'}, geometry:{type:'Point', coordinates:[p.lon, p.lat]}});
+    });
+  });
+  map.getSource('tsk2').setData({type:'FeatureCollection', features: selectedId ? feats : []});
+}
+
+function parseTaskLines(text){
+  var pts = [], errs = [];
+  text.split(/\n/).forEach(function(line, i){
+    line = line.trim(); if (!line) return;
+    var parts = line.split(/[,،;\t]/).map(function(x){ return x.trim(); });
+    var name = '', lat, lon, meter = '', addr = '';
+    if (parts.length >= 2 && isFinite(Number(parts[0])) && isFinite(Number(parts[1]))){ lat = Number(parts[0]); lon = Number(parts[1]); name = parts[2] || ''; meter = parts[3] || ''; addr = parts[4] || ''; }
+    else if (parts.length >= 3 && isFinite(Number(parts[1])) && isFinite(Number(parts[2]))){ name = parts[0]; lat = Number(parts[1]); lon = Number(parts[2]); meter = parts[3] || ''; addr = parts[4] || ''; }
+    else { errs.push('السطر ' + (i + 1) + ': الصيغة «الاسم، خط العرض، خط الطول، رقم العداد، العنوان»'); return; }
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180){ errs.push('السطر ' + (i + 1) + ': إحداثيات خارج المدى'); return; }
+    pts.push({name:name, lat:lat, lon:lon, meterNo:meter, address:addr});
+  });
+  return {pts:pts, errs:errs};
+}
+
+function tomorrowStr(){ var d = new Date(Date.now() + 86400000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+function taskDialog(d){
+  if (!taskDraft.date) taskDraft.date = tomorrowStr();
+  var ov = h('div', {class:'mdl', role:'dialog', 'aria-modal':'true', 'aria-label':'مهمة جديدة'});
+  var box = h('div', {class:'mdl-box'});
+  box.appendChild(h('h3', {text:'مهمة جديدة للعامل ' + (d.worker_name || '')}));
+  var title = h('input', {type:'text', value:taskDraft.title, placeholder:'مثال: جولة حي السلام'});
+  var date = h('input', {type:'date', value:taskDraft.date});
+  var mode = h('select', {'aria-label':'نمط التصوير'});
+  [['ASK', 'يطلب من العامل تصوير العداد وإدخال القراءة'], ['AUTO', 'تصوير تلقائي في الخلفية عند الوصول']].forEach(function(x){
+    var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; if (taskDraft.mode === x[0]) o.selected = true; mode.appendChild(o);
+  });
+  var radius = h('input', {type:'number', min:'10', max:'200', value:String(taskDraft.radius)});
+  var lines = h('textarea', {rows:'6', placeholder:'عداد 1، 34.2201، -5.7102، A-100، زنقة 5\n34.2210، -5.7110'}); lines.value = taskDraft.lines;
+  box.appendChild(h('label', {class:'fld'}, 'اسم المهمة', title));
+  box.appendChild(h('label', {class:'fld'}, 'يوم التنفيذ', date));
+  box.appendChild(h('label', {class:'fld'}, 'نمط التصوير (لكل النقاط)', mode));
+  box.appendChild(h('label', {class:'fld'}, 'نصف قطر الوصول بالمتر', radius));
+  box.appendChild(h('label', {class:'fld'}, 'النقاط (سطر لكل نقطة)', lines));
+  var pick = h('button', {class:'chip', type:'button'}, 'أضف نقاطًا بالضغط على الخريطة');
+  box.appendChild(h('div', {class:'chips'}, pick));
+  var msg = h('div', {class:'note', text:''});
+  box.appendChild(msg);
+  function save(){ taskDraft = {title:title.value, date:date.value, mode:mode.value, radius:Number(radius.value) || 30, lines:lines.value}; }
+  pick.addEventListener('click', function(){ save(); ov.remove(); startPick(d); });
+  var go = h('button', {class:'btn primary', type:'button'}, 'أرسل إلى العامل');
+  var cancel = h('button', {class:'btn', type:'button'}, 'إلغاء');
+  cancel.addEventListener('click', function(){ ov.remove(); });
+  go.addEventListener('click', function(){
+    save();
+    var r = parseTaskLines(taskDraft.lines);
+    if (!taskDraft.title.trim()){ msg.textContent = 'اكتب اسم المهمة'; return; }
+    if (r.errs.length){ msg.textContent = r.errs[0]; return; }
+    if (!r.pts.length){ msg.textContent = 'أضف نقطة واحدة على الأقل'; return; }
+    var body = {device:d.id, title:taskDraft.title.trim(), date:taskDraft.date || null,
+      points:r.pts.map(function(p, i){ return {name:p.name || ('نقطة ' + (i + 1)), lat:p.lat, lon:p.lon, meterNo:p.meterNo, address:p.address, radius:taskDraft.radius, mode:taskDraft.mode}; })};
+    go.disabled = true; msg.textContent = 'جارٍ الإرسال...';
+    api('/admin/create-task', 'POST', body).then(function(){
+      taskDraft = {title:'', date:'', mode:'ASK', radius:30, lines:''};
+      ov.remove(); loadTasks(d.id);
+    }).catch(function(e){ go.disabled = false; msg.textContent = e.message; });
+  });
+  box.appendChild(h('div', {class:'chips', style:'margin-top:10px'}, go, cancel));
+  ov.appendChild(box); document.body.appendChild(ov);
+}
+
+function startPick(d){
+  pickOn = true;
+  pickBar = h('div', {id:'pickBar', role:'status', style:'position:fixed;top:10px;inset-inline:10px;max-width:460px;margin-inline:auto;z-index:55;background:#0e2a3b;color:#fff;padding:10px 14px;border-radius:12px;display:flex;gap:10px;align-items:center'});
+  var cnt = h('span', {id:'pickCnt', text:'اضغط على الخريطة لإضافة نقطة'});
+  var done = h('button', {class:'btn primary', type:'button'}, 'تم');
+  done.addEventListener('click', function(){ pickOn = false; pickBar.remove(); pickBar = null; taskDialog(d); });
+  pickBar.appendChild(cnt); pickBar.appendChild(done);
+  document.body.appendChild(pickBar);
+}
+function onMapPick(e){
+  if (!pickOn) return;
+  var n = taskDraft.lines.split(/\n/).filter(function(x){ return x.trim(); }).length + 1;
+  taskDraft.lines = (taskDraft.lines ? taskDraft.lines.replace(/\s+$/, '') + '\n' : '') + 'نقطة ' + n + '، ' + e.lngLat.lat.toFixed(6) + '، ' + e.lngLat.lng.toFixed(6);
+  var c = $('pickCnt'); if (c) c.textContent = 'أُضيفت ' + n + ' نقطة. اضغط لإضافة المزيد ثم «تم»';
+}
+
+function photoDialog(d, rec){
+  api('/admin/photo?device=' + encodeURIComponent(d.id) + '&record=' + encodeURIComponent(rec)).then(function(j){
+    var ov = h('div', {class:'mdl', role:'dialog', 'aria-modal':'true'});
+    var box = h('div', {class:'mdl-box'}, h('img', {src:j.url, alt:'صورة العداد', style:'width:100%;border-radius:8px'}));
+    var close = h('button', {class:'btn', type:'button', style:'margin-top:10px'}, 'إغلاق');
+    close.addEventListener('click', function(){ ov.remove(); });
+    box.appendChild(close); ov.appendChild(box); document.body.appendChild(ov);
+  }).catch(function(e){ showErr(e.message === 'not_found' || /تعذّر/.test(e.message) ? 'الصورة لم تُرفع بعد' : e.message); });
+}
+
+function tasksSection(d){
+  var box = sec('مهام الجولة', false);
+  var add = h('button', {class:'chip', type:'button'}, '+ مهمة جديدة');
+  add.addEventListener('click', function(){ taskDialog(d); });
+  box.appendChild(h('div', {class:'chips', style:'margin-bottom:8px'}, add));
+  if (!taskData.length){
+    box.appendChild(h('div', {class:'note', text:'لا مهام بعد. أنشئ مهمة تحدد فيها العدادات التي يصوّرها العامل غدًا.'}));
+    return box;
+  }
+  taskData.forEach(function(t){
+    var pts = t.points || [], done = pts.filter(function(p){ return p.status === 'DONE'; }).length;
+    var head = h('div', {class:'tk-head'}, h('b', {text:t.title}), h('small', {text:(t.task_date || '') + ' · ' + done + ' / ' + pts.length}));
+    var del = h('button', {class:'chip', type:'button', title:'حذف المهمة'}, 'حذف');
+    del.addEventListener('click', function(){
+      if (!window.confirm('حذف مهمة «' + t.title + '»؟ تختفي من هاتف العامل أيضًا.')) return;
+      api('/admin/delete-task', 'POST', {task:t.id}).then(function(){ loadTasks(d.id); }).catch(function(e){ showErr(e.message); });
+    });
+    var bar = h('progress', {max:String(pts.length || 1), value:String(done), style:'width:100%'});
+    box.appendChild(h('div', {class:'tk'}, head, bar));
+    var ul = h('ul', {class:'tk-pts'});
+    pts.forEach(function(p){
+      var li = h('li', null,
+        h('span', {class:'tk-dot', style:'background:' + (STATUS_COLOR[p.status] || '#8a949b')}),
+        h('button', {type:'button', class:'tk-name'}, p.idx + '. ' + (p.name || 'نقطة') + (p.meter_no ? ' (' + p.meter_no + ')' : '')),
+        h('small', {text:STATUS_AR[p.status] + (p.mode === 'AUTO' ? ' · تلقائي' : '') + (p.reading ? ' · القراءة ' + p.reading : '') + (p.done_at ? ' · ' + hhmm(new Date(p.done_at).getTime()) : '')}));
+      li.firstChild.nextSibling.addEventListener('click', function(){ if (mapReady) map.easeTo({center:[p.lon, p.lat], zoom:Math.max(map.getZoom(), 17), duration:600}); });
+      if (p.record_id){
+        var ph = h('button', {type:'button', class:'chip'}, 'الصورة');
+        ph.addEventListener('click', function(){ photoDialog(d, p.record_id); });
+        li.appendChild(ph);
+      }
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    box.appendChild(h('div', {class:'chips', style:'margin:6px 0 12px'}, del));
+  });
+  return box;
+}
+
 // ---- تشغيل الجولة: كاميرا تتبع بإمالة وتضاريس، بسرعة بصرية ثابتة على المسار
 var rp = {on:false, playing:false, frac:0, raf:0, last:0, cum:null, total:0, bearing:0};
 
@@ -1493,6 +1654,7 @@ function initMap(){
   map = new maplibregl.Map({container:'map', style:styleFor(satellite), center:[-5.7, 34.4], zoom:6, maxPitch:75, attributionControl:{compact:true}});
   map.addControl(new maplibregl.NavigationControl({visualizePitch:true}), 'bottom-left');
   map.on('load', function(){ mapReady = true; ensureLayers(); renderMarkers(); if (!fittedOnce) fitAll(); drawTrack(false); });
+  map.on('click', onMapPick);
   map.on('style.load', function(){ if (mapReady) { ensureLayers(); drawTrack(false); } });
   $('layerBtn').onclick = function(){ satellite = !satellite; map.setStyle(styleFor(satellite)); };
   $('tiltBtn').onclick = function(){ tilted = !tilted; map.easeTo({pitch: tilted ? 60 : 0, duration:500}); };
@@ -1548,6 +1710,12 @@ function ensureLayers(){
       paint:{'circle-radius':12, 'circle-color':'#f2a900', 'circle-stroke-color':'#ffffff', 'circle-stroke-width':2.5}});
     map.addLayer({id:'trk-stopn', type:'symbol', source:'trk', filter:['==', ['get','k'], 'stop'],
       layout:{'text-field':['to-string', ['get','n']], 'text-font':['Noto Sans Regular'], 'text-size':12, 'text-allow-overlap':true}, paint:{'text-color':'#1a1200'}});
+  }
+  if (!map.getSource('tsk2')){
+    map.addSource('tsk2', {type:'geojson', data:EMPTY_FC});
+    map.addLayer({id:'tsk2-c', type:'circle', source:'tsk2', paint:{'circle-radius':11, 'circle-color':['get','c'], 'circle-stroke-color':'#ffffff', 'circle-stroke-width':2.5}});
+    map.addLayer({id:'tsk2-n', type:'symbol', source:'tsk2', layout:{'text-field':['to-string', ['get','n']], 'text-font':['Noto Sans Regular'], 'text-size':12, 'text-allow-overlap':true}, paint:{'text-color':'#ffffff'}});
+    drawTasks();
   }
   if (!map.getSource('rep')){
     map.addSource('rep', {type:'geojson', data:EMPTY_FC});

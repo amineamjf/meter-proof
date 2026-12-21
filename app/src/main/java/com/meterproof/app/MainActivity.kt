@@ -385,6 +385,12 @@ class MainActivity : Activity() {
                 setPadding(dp(16), dp(4), dp(16), dp(32))
             }
             keep.forEach { page.addView(cards[NavPages.SECTIONS.indexOf(it)]) }
+            page.addView(
+                Ui.button(this, "مهام اليوم", Ui.Kind.PRIMARY, Ui.Icon.CHECK) {
+                    startActivity(Intent(this, TaskListActivity::class.java))
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+            )
             setContentView(android.widget.ScrollView(this).apply {
                 setBackgroundColor(cBg)
                 addView(page)

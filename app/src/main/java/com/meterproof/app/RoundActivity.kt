@@ -66,16 +66,16 @@ class RoundActivity : Activity() {
     private var lastChipsKey = ""
     private var hashes: Map<String, String> = emptyMap()
 
-    // ألوان الواجهة
-    private val cBg = Color.parseColor("#F3F5F8")
-    private val cInk = Color.parseColor("#1F2933")
-    private val cMuted = Color.parseColor("#667085")
-    private val cLine = Color.parseColor("#E4E7EC")
-    private val cPending = Color.parseColor("#98A2B3")
-    private val cDone = Color.parseColor("#2E7D32")
-    private val cWarn = Color.parseColor("#EF6C00")
-    private val cArrive = Color.parseColor("#0E7490")
-    private val cAccent = Color.parseColor("#1D4ED8")
+    // ألوان الواجهة: تطابق نظام التصميم الموحّد (Ui) بقية الشاشات
+    private val cBg = Ui.BG
+    private val cInk = Ui.INK
+    private val cMuted = Ui.MUTED
+    private val cLine = Ui.BORDER
+    private val cPending = Ui.MUTED
+    private val cDone = Ui.LIVE_PRESSED
+    private val cWarn = Color.parseColor("#B07500")
+    private val cArrive = Ui.ACCENT_INK
+    private val cAccent = Ui.ACCENT
 
     private val ui = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -221,21 +221,12 @@ class RoundActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun button(text: String, onClick: () -> Unit): Button =
-        Button(this).apply {
-            this.text = text
-            setOnClickListener { onClick() }
-        }
-
+    private fun button(text: String, kind: Ui.Kind = Ui.Kind.SECONDARY, onClick: () -> Unit): Button =
+        Ui.button(this, text, kind, compact = true, onClick = onClick)
 
     // ---------------------------------------------------------------- أدوات الشكل
 
-    private fun shape(fill: Int, radiusDp: Int, stroke: Int = 0): GradientDrawable =
-        GradientDrawable().apply {
-            setColor(fill)
-            cornerRadius = dp(radiusDp).toFloat()
-            if (stroke != 0) setStroke(dp(1), stroke)
-        }
+    private fun shape(fill: Int, radiusDp: Int, stroke: Int = 0): GradientDrawable = Ui.shape(this, fill, radiusDp, stroke)
 
     private fun label(size: Float, color: Int, bold: Boolean = false): TextView =
         TextView(this).apply {
@@ -244,31 +235,14 @@ class RoundActivity : Activity() {
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
 
-    private fun pill(text: String, filled: Boolean, onClick: () -> Unit): TextView =
-        TextView(this).apply {
-            this.text = text
-            textSize = 13f
-            setTextColor(if (filled) Color.WHITE else cInk)
-            background = shape(if (filled) cAccent else Color.WHITE, 18, if (filled) cAccent else cLine)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            setOnClickListener { onClick() }
+    private fun pill(text: String, filled: Boolean, onClick: () -> Unit): Button =
+        Ui.button(this, text, if (filled) Ui.Kind.PRIMARY else Ui.Kind.SECONDARY, compact = true, onClick = onClick).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(10) }
         }
 
-    private fun chip(text: String, selected: Boolean, onClick: () -> Unit): TextView =
-        TextView(this).apply {
-            this.text = text
-            textSize = 13f
-            setTextColor(if (selected) Color.WHITE else cInk)
-            background = shape(if (selected) cInk else Color.WHITE, 16, if (selected) cInk else cLine)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(6) }
-        }
+    private fun chip(text: String, selected: Boolean, onClick: () -> Unit): TextView = Ui.chip(this, text, selected, onClick)
 
     private class CardHolder(
         val strip: View,

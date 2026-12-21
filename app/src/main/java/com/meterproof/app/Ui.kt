@@ -202,6 +202,27 @@ object Ui {
         }
     }
 
+    /** شريحة فلترة قابلة للنقر (تموّج لمس حقيقي)، لصفّ فلاتر مثل حالات الجولة. */
+    fun chip(c: Context, text: String, selected: Boolean, onClick: () -> Unit): TextView = TextView(c).apply {
+        this.text = text
+        textSize = 13f
+        setTextColor(if (selected) Color.WHITE else INK)
+        val fill = if (selected) ACCENT else SURFACE
+        val stroke = if (selected) ACCENT else BORDER
+        val mask = shape(c, Color.WHITE, 16)
+        background = RippleDrawable(
+            ColorStateList.valueOf(if (selected) ACCENT_PRESSED else Color.parseColor("#1A000000")),
+            shape(c, fill, 16, if (selected) 0 else stroke), mask
+        )
+        setPadding(dp(c, 13), dp(c, 7), dp(c, 13), dp(c, 7))
+        setOnClickListener { onClick() }
+        isClickable = true
+        isFocusable = true
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(c, 7) }
+    }
+
     /** حبة حالة صغيرة (نقطة ملوّنة + نص). */
     fun pill(c: Context, text: String, dot: Int, fill: Int, ink: Int): TextView = TextView(c).apply {
         this.text = text

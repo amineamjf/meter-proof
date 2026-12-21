@@ -6,6 +6,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import com.meterproof.app.EvidenceStore
 import com.meterproof.app.Settings
+import com.meterproof.app.tasks.TaskStore
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -129,7 +130,11 @@ object SyncManager {
                 // حتى بلا بيانات جديدة نرسل نبضة حالة واحدة (لتظهر الحالة في اللوحة ونستلم الإعدادات)
                 if (nothingNew && rounds > 1) break
 
-                val body = SyncPayload.build(t, e, r, currentStatus(app, settings, store), settings.syncCfgVersion)
+                val tu = TaskStore.pendingUpdates(app)
+                val body = SyncPayload.build(
+                    t, e, r, currentStatus(app, settings, store), settings.syncCfgVersion,
+                    TaskStore.taskVersion(app), tu.first
+                )
                 val resp = post("/sync", settings.syncToken, body)
                 if (resp == null) {
                     result = Outcome.OFFLINE
@@ -155,11 +160,15 @@ object SyncManager {
                     val cfg = j.optJSONObject("config")
                     if (cfg != null) applyConfig(settings, cfg)
                     if (j.has("config_version")) settings.syncCfgVersion = j.optInt("config_version", settings.syncCfgVersion)
+                    TaskStore.clearDirty(app, tu.first, tu.second)
+                    val tasks = j.optJSONArray("tasks")
+                    if (tasks != null && j.has("task_version")) TaskStore.applyServer(app, j.optInt("task_version"), tasks)
                 } catch (ex: Exception) {
                     // ردّ غريب: البيانات رُفعت، نتجاهل الإعدادات هذه المرة
                 }
                 if (nothingNew) break
             }
+            if (result == Outcome.OK) uploadTaskPhotos(app, settings.syncToken, store)
             settings.lastSyncAt = System.currentTimeMillis()
             settings.lastSyncResult = result.name
             return result
@@ -168,6 +177,45 @@ object SyncManager {
             return Outcome.ERROR
         } finally {
             running.set(false)
+        }
+    }
+
+    /** يرفع صور نقاط المهام المنجزة (مرة لكل نقطة، وإعادة المحاولة عند الفشل في المزامنة التالية). */
+    private fun uploadTaskPhotos(ctx: Context, token: String, store: EvidenceStore) {
+        if (token.isEmpty()) return
+        for (p in TaskStore.needingPhoto(ctx).take(10)) {
+            try {
+                val f = store.imageFile(p.recordId)
+                if (!f.exists() || f.length() > 3_000_000L) {
+                    TaskStore.markUploaded(ctx, p.id) // لا صورة صالحة للرفع: لا نكرر المحاولة
+                    continue
+                }
+                val ok = postBytes("/photo?record=${p.recordId}&point=${p.id}", token, f.readBytes())
+                if (ok == null) return // لا شبكة: نتوقف
+                if (ok in 200..299 || ok == 404 || ok == 413 || ok == 415) TaskStore.markUploaded(ctx, p.id)
+            } catch (e: Exception) {
+                return
+            }
+        }
+    }
+
+    private fun postBytes(path: String, token: String, bytes: ByteArray): Int? {
+        var c: HttpURLConnection? = null
+        return try {
+            c = URL(BASE_URL + path).openConnection() as HttpURLConnection
+            c.requestMethod = "POST"
+            c.connectTimeout = 15_000
+            c.readTimeout = 40_000
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "image/jpeg")
+            c.setRequestProperty("Authorization", "Bearer $token")
+            c.setFixedLengthStreamingMode(bytes.size)
+            c.outputStream.use { it.write(bytes) }
+            c.responseCode
+        } catch (e: Exception) {
+            null
+        } finally {
+            try { c?.disconnect() } catch (e: Exception) { }
         }
     }
 

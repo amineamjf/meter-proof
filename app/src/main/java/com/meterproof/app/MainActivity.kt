@@ -425,6 +425,7 @@ class MainActivity : Activity() {
             Triple("الخارطة", Ui.Icon.MAP) { startActivity(Intent(this, MapActivity::class.java)) },
             Triple("معرض الصور", Ui.Icon.PHOTOS) { startActivity(Intent(this, PhotoGalleryActivity::class.java)) },
             Triple("جولة العدادات", Ui.Icon.PIN) { startActivity(Intent(this, RoundActivity::class.java)) },
+            Triple("مهام اليوم", Ui.Icon.CHECK) { startActivity(Intent(this, TaskListActivity::class.java)) },
             Triple("كشف الفواتير", Ui.Icon.SPARKLE) { startActivity(Intent(this, DeliveryActivity::class.java)) },
             Triple("التصدير والتحقق", Ui.Icon.EXPORT) { menu?.show(NavPages.Page.EXPORT.id) },
             Triple("الإعدادات", Ui.Icon.SETTINGS) { menu?.show(NavPages.Page.SETTINGS.id) }

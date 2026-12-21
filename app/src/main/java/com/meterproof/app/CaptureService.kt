@@ -61,6 +61,10 @@ class CaptureService : LifecycleService() {
         const val ACTION_SHIFT_END = "com.meterproof.app.SHIFT_END"
         const val ACTION_NOW = "com.meterproof.app.NOW"
         const val ACTION_METER = "com.meterproof.app.METER"
+        const val ACTION_TASK = "com.meterproof.app.TASK"
+        private const val EXTRA_TASK_ID = "taskId"
+        private const val TASK_CHANNEL_ID = "meterproof_task"
+        private const val TASK_NOTIF_BASE = 2000
         const val ACTION_CALIB = "com.meterproof.app.CALIB"
 
         private const val EXTRA_METER_ID = "meter_id"
@@ -110,6 +114,24 @@ class CaptureService : LifecycleService() {
          * تصوير عداد من الجولة: الموقع يأتي من شاشة الجولة (فيه آخر نقطة GPS حية)،
          * فيعمل حتى خارج الجلسة. الصورة تُربط بالعداد داخل السجل المبصوم.
          */
+        /** تصوير نقطة من مهام الجولة (يطلبه العامل من نافذة «صوّر العداد»). */
+        fun captureForTask(
+            ctx: Context, pointId: String, lat: Double, lon: Double, acc: Float,
+            elapsedRealtimeNanos: Long, mock: Boolean
+        ) {
+            ContextCompat.startForegroundService(
+                ctx,
+                Intent(ctx, CaptureService::class.java)
+                    .setAction(ACTION_TASK)
+                    .putExtra(EXTRA_TASK_ID, pointId)
+                    .putExtra(EXTRA_LAT, lat)
+                    .putExtra(EXTRA_LON, lon)
+                    .putExtra(EXTRA_ACC, acc)
+                    .putExtra(EXTRA_ELAPSED, elapsedRealtimeNanos)
+                    .putExtra(EXTRA_MOCK, mock)
+            )
+        }
+
         fun captureForMeter(
             ctx: Context, meterId: Long, lat: Double, lon: Double, acc: Float,
             elapsedRealtimeNanos: Long, mock: Boolean
@@ -147,6 +169,7 @@ class CaptureService : LifecycleService() {
 
     // ---- تصوير عداد من الجولة (تُضبط عند بدء الالتقاط وتُمسح عند نهايته)
     @Volatile private var captureMeterId = -1L
+    @Volatile private var captureTaskPoint = ""
     @Volatile private var captureLocation: Location? = null
     @Volatile private var captureExtraFlags: Set<String> = emptySet()
 
@@ -322,6 +345,7 @@ class CaptureService : LifecycleService() {
                 )
             )
             maybeProximityArrival(location)
+            maybeTaskPoint(location)
         }
 
         @Deprecated("Deprecated in Java")
@@ -336,6 +360,73 @@ class CaptureService : LifecycleService() {
         }
 
         override fun onProviderDisabled(provider: String) {}
+    }
+
+    private var lastTaskCheckAt = 0L
+    private val taskFiredAt = HashMap<String, Long>()
+
+    /**
+     * مهام الجولة: دخل العامل نصف قطر نقطة أرسلها المدير.
+     * AUTO: تصوير فوري بالخلفية دون تدخل العامل. ASK: إشعار عاجل يفتح نافذة «صوّر العداد».
+     */
+    private fun maybeTaskPoint(location: Location) {
+        if (capturing || !settings.active) return
+        val now = System.currentTimeMillis()
+        if (now - lastTaskCheckAt < 5_000L) return
+        lastTaskCheckAt = now
+        try {
+            val cand = com.meterproof.app.tasks.TaskLogic.pickNear(
+                com.meterproof.app.tasks.TaskStore.candidates(this),
+                location.latitude, location.longitude, location.accuracy
+            ) ?: return
+            if (!com.meterproof.app.tasks.TaskLogic.shouldFire(now, taskFiredAt[cand.id] ?: 0L)) return
+            val p = com.meterproof.app.tasks.TaskStore.get(this, cand.id) ?: return
+            taskFiredAt[cand.id] = now
+            com.meterproof.app.tasks.TaskStore.markArrived(this, p.id, now)
+            logEvent("TASK_ARRIVE", p.label())
+            if (p.mode == "AUTO") {
+                captureTaskPoint = p.id
+                captureMeterId = -1L
+                captureLocation = location
+                captureExtraFlags = setOf("TASK")
+                capture("meter")
+            } else {
+                notifyTask(p)
+            }
+        } catch (e: Exception) {
+            // المهام لا تُسقط الخدمة
+        }
+    }
+
+    private fun notifyTask(p: com.meterproof.app.tasks.TaskStore.Point) {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            val ch = NotificationChannel(TASK_CHANNEL_ID, "مهام الجولة", NotificationManager.IMPORTANCE_HIGH)
+            ch.enableVibration(true)
+            nm.createNotificationChannel(ch)
+        }
+        val i = Intent(this, TaskCaptureActivity::class.java)
+            .putExtra(TaskCaptureActivity.EXTRA_POINT, p.id)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val pi = PendingIntent.getActivity(
+            this, p.id.hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(this, TASK_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("وصلت إلى " + p.label())
+            .setContentText("صوّر العداد وأدخل القراءة")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setFullScreenIntent(pi, true)
+            .build()
+        try {
+            nm.notify(TASK_NOTIF_BASE + (p.id.hashCode() and 0xfff), n)
+        } catch (e: SecurityException) {
+            // صلاحية الإشعارات غير ممنوحة
+        }
     }
 
     private var lastProximityCheckAt = 0L
@@ -419,6 +510,17 @@ class CaptureService : LifecycleService() {
                 if (!capturing && intent != null) {
                     calibPositive = intent.getBooleanExtra(EXTRA_CALIB_POSITIVE, false)
                     capture("calib")
+                }
+            }
+            ACTION_TASK -> {
+                if (!enterForeground()) return START_NOT_STICKY
+                if (!capturing && intent != null) {
+                    captureTaskPoint = intent.getStringExtra(EXTRA_TASK_ID) ?: ""
+                    captureMeterId = -1L
+                    captureLocation = locationFromExtras(intent)
+                    captureExtraFlags =
+                        if (intent.getBooleanExtra(EXTRA_MOCK, false)) setOf("TASK", "MOCK_LOCATION") else setOf("TASK")
+                    capture("meter")
                 }
             }
             ACTION_METER -> {
@@ -698,8 +800,15 @@ class CaptureService : LifecycleService() {
                         }
                         val flags = flagSet.joinToString(",")
 
-                        val recordId = store.addRecord(jpeg, mode, loc, flags, meter?.meterNo ?: "")
+                        val taskPt = captureTaskPoint
+                        val taskLabel = if (taskPt.isEmpty()) "" else
+                            com.meterproof.app.tasks.TaskStore.get(this@CaptureService, taskPt)?.let { it.meterNo.ifBlank { it.label() } } ?: ""
+                        val recordId = store.addRecord(jpeg, mode, loc, flags, meter?.meterNo ?: taskLabel)
                         logDelivery(recordId, mode, loc)
+                        if (taskPt.isNotEmpty()) {
+                            com.meterproof.app.tasks.TaskStore.markCaptured(this@CaptureService, taskPt, recordId, System.currentTimeMillis())
+                            com.meterproof.app.sync.SyncManager.syncAsync(this@CaptureService)
+                        }
                         if (meter != null) {
                             if (mode == "arrival") {
                                 roundDb.markArrival(meter.id, recordId, flags, System.currentTimeMillis())
@@ -972,6 +1081,7 @@ class CaptureService : LifecycleService() {
         }
         capturing = false
         captureMeterId = -1L
+        captureTaskPoint = ""
         captureLocation = null
         captureExtraFlags = emptySet()
         discardDetail = null

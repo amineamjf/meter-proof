@@ -1,0 +1,33 @@
+package com.meterproof.app.tasks
+
+import com.meterproof.app.Geo
+
+/** منطق نقي لنقاط مهام الجولة (بلا أندرويد): من أي نقطة اقترب العامل، ومتى نكرر التنبيه. */
+object TaskLogic {
+
+    /** أسوأ دقة GPS نقبلها لاعتبار العامل «وصل». */
+    const val MAX_ACC_M = 60f
+
+    /** أقل فاصل بين تنبيهين لنفس النقطة. */
+    const val COOLDOWN_MS = 10 * 60_000L
+
+    class Cand(val id: String, val lat: Double, val lon: Double, val radius: Int, val status: String)
+
+    /** النقطة غير المنجزة الأقرب داخل نصف قطرها، أو null. الوصول مع دقة ضعيفة لا يُعتبر. */
+    fun pickNear(c: List<Cand>, lat: Double, lon: Double, acc: Float): Cand? {
+        if (acc > MAX_ACC_M) return null
+        var best: Cand? = null
+        var bestD = Double.MAX_VALUE
+        for (p in c) {
+            if (p.status != "PENDING" && p.status != "ARRIVED") continue
+            val d = Geo.distanceM(lat, lon, p.lat, p.lon)
+            if (d <= p.radius && d < bestD) {
+                best = p
+                bestD = d
+            }
+        }
+        return best
+    }
+
+    fun shouldFire(now: Long, lastFiredAt: Long): Boolean = now - lastFiredAt >= COOLDOWN_MS
+}

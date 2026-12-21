@@ -93,6 +93,7 @@ type Device = {
   last_fix_at: string | null;
   config: Record<string, unknown>;
   config_version: number;
+  task_version: number;
 };
 
 async function authDevice(req: Request): Promise<Device | null> {
@@ -100,7 +101,7 @@ async function authDevice(req: Request): Promise<Device | null> {
   if (!tok) return null;
   const { data } = await sb
     .from("mp_devices")
-    .select("id,status,last_fix_at,config,config_version")
+    .select("id,status,last_fix_at,config,config_version,task_version")
     .eq("token_hash", await sha256(tok))
     .maybeSingle();
   if (!data || data.status !== "active") return null;
@@ -241,6 +242,21 @@ async function sync(req: Request): Promise<Response> {
   const { error: ue } = await sb.from("mp_devices").update(upd).eq("id", dev.id);
   if (ue) console.error("sync status", ue.message);
 
+  // تقدّم مهام الجولة من الهاتف
+  const TASK_STATUS = new Set(["ARRIVED", "DONE", "SKIPPED"]);
+  for (const u of (Array.isArray(b.taskUpdates) ? b.taskUpdates.slice(0, 200) : [])) {
+    const pid = String(u?.id ?? "");
+    const st = String(u?.status ?? "");
+    if (!UUID_RE.test(pid) || !TASK_STATUS.has(st)) continue;
+    const patch: Record<string, unknown> = { status: st };
+    const a = tsOf(u?.arrivedAt); if (a) patch.arrived_at = a;
+    const dn = tsOf(u?.doneAt); if (dn) patch.done_at = dn;
+    if (u?.reading !== undefined) patch.reading = str(u.reading, 40);
+    if (UUID_RE.test(String(u?.recordId ?? ""))) patch.record_id = u.recordId;
+    const { error: te } = await sb.from("mp_task_points").update(patch).eq("id", pid).eq("device_id", dev.id);
+    if (te) console.error("task update", te.message);
+  }
+
   const out: Record<string, unknown> = {
     ok: true,
     received: { track: trackRows.length, events: eventRows.length, records: recordRows.length },
@@ -248,6 +264,20 @@ async function sync(req: Request): Promise<Response> {
     config_version: dev.config_version,
   };
   if (num(b.cfgv) !== dev.config_version) out.config = dev.config;
+  out.task_version = dev.task_version;
+  if (num(b.taskv) !== dev.task_version) {
+    const { data: tk } = await sb.from("mp_tasks").select("id,title,task_date").eq("device_id", dev.id).eq("status", "ACTIVE")
+      .order("created_at", { ascending: false }).limit(10);
+    const ids = (tk ?? []).map((x: { id: string }) => x.id);
+    const { data: pts } = ids.length
+      ? await sb.from("mp_task_points").select("id,task_id,idx,name,meter_no,address,lat,lon,radius_m,mode,status")
+        .in("task_id", ids).order("idx", { ascending: true }).limit(2000)
+      : { data: [] };
+    out.tasks = (tk ?? []).map((x: { id: string; title: string; task_date: string | null }) => ({
+      id: x.id, title: x.title, date: x.task_date,
+      points: (pts ?? []).filter((p: { task_id: string }) => p.task_id === x.id),
+    }));
+  }
   return json(out);
 }
 
@@ -291,10 +321,36 @@ function cleanConfig(c: unknown): Record<string, unknown> | null {
   return out;
 }
 
+/** يزيد رقم إصدار المهام فيعرف الهاتف أن عليه جلبها في المزامنة التالية */
+async function bumpTasks(device: string): Promise<void> {
+  const { data } = await sb.from("mp_devices").select("task_version").eq("id", device).maybeSingle();
+  await sb.from("mp_devices").update({ task_version: ((data?.task_version as number) ?? 0) + 1 }).eq("id", device);
+}
+
 function isoParam(v: string | null, fallback: string): string | null {
   if (!v) return fallback;
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** رفع صورة عداد من مهمة: جسم الطلب JPEG خام، المسار /photo?record=<uuid>&point=<uuid> */
+async function photo(req: Request, url: URL): Promise<Response> {
+  const dev = await authDevice(req);
+  if (!dev) return json({ error: "unauthorized" }, 401);
+  if (await limited(`photo:${dev.id}`, 30)) return json({ error: "too_many_requests" }, 429);
+  const record = url.searchParams.get("record") ?? "";
+  const point = url.searchParams.get("point") ?? "";
+  if (!UUID_RE.test(record) || !UUID_RE.test(point)) return json({ error: "bad_ids" }, 400);
+  const buf = new Uint8Array(await req.arrayBuffer());
+  if (buf.length < 100 || buf.length > 3_000_000) return json({ error: "bad_size" }, 413);
+  if (!(buf[0] === 0xff && buf[1] === 0xd8)) return json({ error: "not_jpeg" }, 415);
+  const { data: pt } = await sb.from("mp_task_points").select("id").eq("id", point).eq("device_id", dev.id).maybeSingle();
+  if (!pt) return json({ error: "not_found" }, 404);
+  const path = `${dev.id}/${record}.jpg`;
+  const { error } = await sb.storage.from("mp-photos").upload(path, buf, { contentType: "image/jpeg", upsert: true });
+  if (error) { console.error("photo upload", error.message); return json({ error: "server_error" }, 500); }
+  await sb.from("mp_task_points").update({ photo_path: path, record_id: record }).eq("id", point).eq("device_id", dev.id);
+  return json({ ok: true });
 }
 
 async function admin(req: Request, url: URL, path: string): Promise<Response> {
@@ -325,6 +381,29 @@ async function admin(req: Request, url: URL, path: string): Promise<Response> {
     const { data, error } = await sb.rpc("mp_heat", { p_from: from, p_to: to });
     if (error) return json({ error: "server_error" }, 500);
     return json({ cells: data ?? [], days });
+  }
+
+  if (path === "/admin/tasks" && req.method === "GET") {
+    const device = url.searchParams.get("device") ?? "";
+    if (!UUID_RE.test(device)) return json({ error: "bad_device" }, 400);
+    const { data: tk, error } = await sb.from("mp_tasks").select("id,title,task_date,status,created_at")
+      .eq("device_id", device).order("created_at", { ascending: false }).limit(30);
+    if (error) return json({ error: "server_error" }, 500);
+    const ids = (tk ?? []).map((x: { id: string }) => x.id);
+    const { data: pts } = ids.length
+      ? await sb.from("mp_task_points").select("id,task_id,idx,name,meter_no,address,lat,lon,radius_m,mode,status,arrived_at,done_at,reading,record_id,photo_path")
+        .in("task_id", ids).order("idx", { ascending: true }).limit(3000)
+      : { data: [] };
+    return json({ tasks: (tk ?? []).map((x: { id: string }) => ({ ...x, points: (pts ?? []).filter((p: { task_id: string }) => p.task_id === x.id) })) });
+  }
+
+  if (path === "/admin/photo" && req.method === "GET") {
+    const device = url.searchParams.get("device") ?? "";
+    const record = url.searchParams.get("record") ?? "";
+    if (!UUID_RE.test(device) || !UUID_RE.test(record)) return json({ error: "bad_ids" }, 400);
+    const { data, error } = await sb.storage.from("mp-photos").createSignedUrl(`${device}/${record}.jpg`, 600);
+    if (error || !data) return json({ error: "not_found" }, 404);
+    return json({ url: data.signedUrl });
   }
 
   if (path === "/admin/days" && req.method === "GET") {
@@ -376,8 +455,42 @@ async function admin(req: Request, url: URL, path: string): Promise<Response> {
     return json({ error: "server_error" }, 500);
   }
 
+  if (path === "/admin/delete-task") {
+    const task = String(b.task ?? "");
+    if (!UUID_RE.test(task)) return json({ error: "bad_task" }, 400);
+    const { data: t } = await sb.from("mp_tasks").select("device_id").eq("id", task).maybeSingle();
+    if (!t) return json({ error: "not_found" }, 404);
+    await sb.from("mp_tasks").delete().eq("id", task);
+    await bumpTasks(t.device_id as string);
+    return json({ ok: true });
+  }
+
   const device = String(b.device ?? "");
   if (!UUID_RE.test(device)) return json({ error: "bad_device" }, 400);
+
+  if (path === "/admin/create-task") {
+    const title = str(b.title, 120);
+    if (!title) return json({ error: "name_required" }, 400);
+    const raw = Array.isArray(b.points) ? b.points.slice(0, 200) : [];
+    const rows: Record<string, unknown>[] = [];
+    for (const p of raw) {
+      const lat = num(p?.lat), lon = num(p?.lon);
+      if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) return json({ error: "bad_point" }, 400);
+      const rad = Math.round(num(p?.radius) ?? 30);
+      rows.push({
+        idx: rows.length + 1, name: str(p?.name, 80), meter_no: str(p?.meterNo, 40), address: str(p?.address, 160),
+        lat, lon, radius_m: Math.min(200, Math.max(10, rad)), mode: p?.mode === "AUTO" ? "AUTO" : "ASK",
+      });
+    }
+    if (!rows.length) return json({ error: "no_points" }, 400);
+    const day = typeof b.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : null;
+    const { data: t, error } = await sb.from("mp_tasks").insert({ device_id: device, title, task_date: day }).select("id").single();
+    if (error || !t) return json({ error: "server_error" }, 500);
+    const { error: pe } = await sb.from("mp_task_points").insert(rows.map((r) => ({ ...r, task_id: t.id, device_id: device })));
+    if (pe) { await sb.from("mp_tasks").delete().eq("id", t.id); return json({ error: "server_error" }, 500); }
+    await bumpTasks(device);
+    return json({ ok: true, task: t.id, points: rows.length });
+  }
 
   if (path === "/admin/reset-device") {
     // يفكّ ربط الهاتف ويولّد رمز تفعيل جديدًا (لتغيير الهاتف أو إعادة التثبيت)
@@ -429,6 +542,7 @@ Deno.serve(async (req: Request) => {
     if (path === "/health") return json({ ok: true });
     if (path === "/activate" && req.method === "POST") return await activate(req);
     if (path === "/sync" && req.method === "POST") return await sync(req);
+    if (path === "/photo" && req.method === "POST") return await photo(req, url);
     if (path.startsWith("/admin/")) return await admin(req, url, path);
     return json({ error: "not_found" }, 404);
   } catch (e) {

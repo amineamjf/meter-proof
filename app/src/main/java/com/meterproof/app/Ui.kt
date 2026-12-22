@@ -300,8 +300,8 @@ object Ui {
         gravity = Gravity.CENTER_HORIZONTAL
         val radius = 14
         val mask = shape(c, Color.WHITE, radius)
-        val normal = raised(c, SURFACE, radius, rimDp = 2, rimColor = Color.parseColor("#D7E0E7"))
-        val pressed = raised(c, SURFACE, radius, pressedLook = true, rimDp = 2, rimColor = Color.parseColor("#D7E0E7"))
+        val normal = raised(c, BG, radius, rimDp = 2, rimColor = Color.parseColor("#D7E0E7"))
+        val pressed = raised(c, BG, radius, pressedLook = true, rimDp = 2, rimColor = Color.parseColor("#D7E0E7"))
         val states = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressed)
             addState(intArrayOf(), normal)

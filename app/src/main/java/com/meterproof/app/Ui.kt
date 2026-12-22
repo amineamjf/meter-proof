@@ -103,9 +103,12 @@ object Ui {
      * طبقة سفلى بلون أغمق تُشكّل حافة ثابتة 3dp تحت الوجه، فيبدو الزر كمفتاح لوحة تحكم ميدانية لا بطاقة مسطّحة.
      * [pressedLook] تُستعمل لحالة الضغط: بلا الحافة، فيبدو الزر منطبقًا لحظة النقر.
      */
-    private fun raised(c: Context, fill: Int, radiusDp: Int, pressedLook: Boolean = false): LayerDrawable {
-        val rim = dp(c, 3)
-        val base = shape(c, shade(fill, 0.32f), radiusDp)
+    private fun raised(
+        c: Context, fill: Int, radiusDp: Int, pressedLook: Boolean = false,
+        rimDp: Int = 3, shadeF: Float = 0.32f, rimColor: Int? = null
+    ): LayerDrawable {
+        val rim = dp(c, rimDp)
+        val base = shape(c, rimColor ?: shade(fill, shadeF), radiusDp)
         val face = shape(c, fill, radiusDp)
         val top = if (pressedLook) rim else 0
         val bottom = if (pressedLook) 0 else rim
@@ -295,16 +298,27 @@ object Ui {
     fun tile(c: Context, text: String, icon: Int, onClick: () -> Unit): LinearLayout = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        val mask = shape(c, Color.WHITE, 16)
-        background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#14000000")), shape(c, BG, 16), mask)
+        val radius = 14
+        val mask = shape(c, Color.WHITE, radius)
+        val normal = raised(c, SURFACE, radius, rimDp = 2, rimColor = Color.parseColor("#D7E0E7"))
+        val pressed = raised(c, SURFACE, radius, pressedLook = true, rimDp = 2, rimColor = Color.parseColor("#D7E0E7"))
+        val states = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pressed)
+            addState(intArrayOf(), normal)
+        }
+        background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#14000000")), states, mask)
         setPadding(dp(c, 10), dp(c, 16), dp(c, 10), dp(c, 14))
         isClickable = true
         isFocusable = true
         contentDescription = text
         setOnClickListener { onClick() }
-        addView(android.widget.ImageView(c).apply {
-            setImageDrawable(icon(c, icon, ACCENT, 26))
-        }, LinearLayout.LayoutParams(dp(c, 26), dp(c, 26)))
+        addView(LinearLayout(c).apply {
+            background = shape(c, ACCENT_SOFT, 11)
+            setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 8))
+            addView(android.widget.ImageView(c).apply {
+                setImageDrawable(icon(c, icon, ACCENT_INK, 22))
+            }, LinearLayout.LayoutParams(dp(c, 22), dp(c, 22)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(TextView(c).apply {
             this.text = text
             textSize = 14f

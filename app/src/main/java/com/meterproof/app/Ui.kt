@@ -15,10 +15,14 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.Chip
 
 /**
- * نظام التصميم الموحّد: ألوان دافئة هادئة، أزرار مسطحة بتموّج لمس، أيقونات خطية (vector)،
- * وبطاقات بحدود رفيعة بلا ظلال. لا مكتبات خارجية ولا موارد غير الأيقونات.
+ * نظام التصميم الموحّد: ألوان دافئة هادئة، أيقونات خطية (vector)، وبطاقات بحدود رفيعة.
+ * الأزرار والشرائح مبنية على مكوّنات Material Components الرسمية من جوجل (المكتبة المستعملة في
+ * معظم التطبيقات الحقيقية)، لا رسمًا يدويًا من الصفر: هذا يمنحها ظلًّا وتموّج لمس وحالة ضغط
+ * حقيقية يديرها النظام نفسه، لا تقليدًا محليًا لها.
  *
  * الشكل فقط: لا يغيّر سلوك أي زر ولا منطقه.
  */
@@ -128,6 +132,16 @@ object Ui {
         null
     }
 
+    private fun disabledInkCsl(ink: Int): ColorStateList = ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+        intArrayOf(DISABLED_INK, ink)
+    )
+
+    private fun disabledFillCsl(fill: Int): ColorStateList = ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+        intArrayOf(DISABLED_FILL, fill)
+    )
+
     /** يطبّق نمط الزر على زر موجود (نصه وسلوكه كما هما). */
     fun style(b: Button, kind: Kind = Kind.SECONDARY, icon: Int? = null, compact: Boolean = false) {
         val c = b.context
@@ -135,59 +149,69 @@ object Ui {
         val pressed: Int
         val ink: Int
         val stroke: Int
-        val raisedKind: Boolean
         when (kind) {
-            Kind.PRIMARY -> { fill = ACCENT; pressed = ACCENT_PRESSED; ink = Color.WHITE; stroke = 0; raisedKind = true }
-            Kind.SUCCESS -> { fill = LIVE; pressed = LIVE_PRESSED; ink = Color.WHITE; stroke = 0; raisedKind = true }
-            Kind.SECONDARY -> { fill = SURFACE; pressed = Color.parseColor("#E8EEF2"); ink = INK; stroke = BORDER; raisedKind = false }
-            Kind.TONAL -> { fill = ACCENT_SOFT; pressed = Color.parseColor("#CFE2F2"); ink = ACCENT_INK; stroke = 0; raisedKind = false }
-            Kind.DANGER -> { fill = SURFACE; pressed = Color.parseColor("#FBE9EB"); ink = DANGER; stroke = Color.parseColor("#EBB9BF"); raisedKind = false }
-            Kind.GHOST -> { fill = Color.TRANSPARENT; pressed = Color.parseColor("#14000000"); ink = INK; stroke = 0; raisedKind = false }
+            Kind.PRIMARY -> { fill = ACCENT; pressed = ACCENT_PRESSED; ink = Color.WHITE; stroke = 0 }
+            Kind.SUCCESS -> { fill = LIVE; pressed = LIVE_PRESSED; ink = Color.WHITE; stroke = 0 }
+            Kind.SECONDARY -> { fill = SURFACE; pressed = Color.parseColor("#E8EEF2"); ink = INK; stroke = BORDER }
+            Kind.TONAL -> { fill = ACCENT_SOFT; pressed = Color.parseColor("#CFE2F2"); ink = ACCENT_INK; stroke = 0 }
+            Kind.DANGER -> { fill = SURFACE; pressed = Color.parseColor("#FBE9EB"); ink = DANGER; stroke = Color.parseColor("#EBB9BF") }
+            Kind.GHOST -> { fill = Color.TRANSPARENT; pressed = Color.parseColor("#14000000"); ink = INK; stroke = 0 }
         }
-        // زاوية أقل استدارة من «الحبة»: مفتاح لوحة تحكم لا شارة متجر تطبيقات
-        val radius = 10
-        val normal = if (raisedKind) raised(c, fill, radius) else shape(c, fill, radius, stroke)
-        val pressedDrawable = if (raisedKind) raised(c, fill, radius, pressedLook = true) else shape(c, pressed, radius, stroke)
-        val off = if (raisedKind) shape(c, DISABLED_FILL, radius) else shape(c, DISABLED_FILL, radius, stroke)
-        val states = StateListDrawable().apply {
-            addState(intArrayOf(-android.R.attr.state_enabled), off)
-            if (raisedKind) addState(intArrayOf(android.R.attr.state_pressed), pressedDrawable)
-            addState(intArrayOf(), normal)
+
+        if (b is MaterialButton) {
+            // مكوّن Material الرسمي: الظل، التموّج، وحالة الضغط يديرها النظام نفسه، لا رسمنا.
+            b.cornerRadius = dp(c, 10)
+            b.isAllCaps = false
+            b.backgroundTintList = disabledFillCsl(fill)
+            b.rippleColor = ColorStateList.valueOf(if (fill == Color.TRANSPARENT || kind == Kind.SECONDARY || kind == Kind.DANGER) pressed else Color.argb(50, 255, 255, 255))
+            if (stroke != 0) {
+                b.strokeColor = ColorStateList.valueOf(stroke)
+                b.strokeWidth = dp(c, 1)
+            } else {
+                b.strokeWidth = 0
+            }
+            b.setTextColor(disabledInkCsl(ink))
+            b.textSize = if (compact) 13f else 15f
+            b.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            b.minHeight = dp(c, if (compact) 42 else 52)
+            b.minimumHeight = dp(c, if (compact) 42 else 52)
+            b.insetTop = 0
+            b.insetBottom = 0
+            if (icon != null) {
+                b.icon = icon(c, icon, ink, if (compact) 18 else 20)
+                b.iconTint = ColorStateList.valueOf(ink)
+                b.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+                b.iconPadding = dp(c, 10)
+                b.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8))
+                b.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            } else {
+                b.icon = null
+                b.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8))
+                b.gravity = Gravity.CENTER
+            }
+            // إبقاء الظل الحقيقي (elevation) فقط على الأزرار البارزة؛ البقية مسطّحة ومحدَّدة بإطار
+            b.elevation = if (kind == Kind.PRIMARY || kind == Kind.SUCCESS) dp(c, 2).toFloat() else 0f
+            b.tag = SKIN_TAG
+            return
         }
-        val mask = shape(c, Color.WHITE, radius)
-        val ripple = if (raisedKind) ColorStateList.valueOf(Color.argb(40, 255, 255, 255)) else ColorStateList.valueOf(pressed)
-        b.background = RippleDrawable(ripple, states, mask)
-        b.stateListAnimator = null
-        b.elevation = 0f
+
+        // شبكة أمان لزر أندرويد خام تُصادفه [skin] ولم يُبنَ عبر [button]: تلوين بسيط بلا ادّعاء عمق حقيقي
+        b.background = shape(c, fill, 10, stroke)
         b.isAllCaps = false
         b.textSize = if (compact) 13f else 15f
         b.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        b.setTextColor(
-            ColorStateList(
-                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-                intArrayOf(DISABLED_INK, ink)
-            )
-        )
+        b.setTextColor(disabledInkCsl(ink))
         b.minHeight = dp(c, if (compact) 42 else 52)
         b.minimumHeight = dp(c, if (compact) 42 else 52)
         b.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8))
-        b.gravity = Gravity.CENTER_VERTICAL or Gravity.START
-        if (icon != null) {
-            val d = icon(c, icon, ink, if (compact) 18 else 20)
-            b.setCompoundDrawablesRelative(d, null, null, null)
-            b.compoundDrawablePadding = dp(c, 10)
-        } else {
-            b.setCompoundDrawablesRelative(null, null, null, null)
-            b.gravity = Gravity.CENTER
-        }
         b.tag = SKIN_TAG
     }
 
-    /** زر جديد منسَّق. */
+    /** زر جديد منسَّق، مبني على MaterialButton الرسمي. */
     fun button(
         c: Context, text: String, kind: Kind = Kind.SECONDARY, icon: Int? = null,
         compact: Boolean = false, onClick: () -> Unit
-    ): Button = Button(c).apply {
+    ): Button = MaterialButton(c, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
         this.text = text
         style(this, kind, icon, compact)
         setOnClickListener { onClick() }
@@ -236,26 +260,31 @@ object Ui {
         }
     }
 
-    /** شريحة فلترة قابلة للنقر (تموّج لمس حقيقي)، لصفّ فلاتر مثل حالات الجولة. */
-    fun chip(c: Context, text: String, selected: Boolean, onClick: () -> Unit): TextView = TextView(c).apply {
-        this.text = text
-        textSize = 13f
-        setTextColor(if (selected) Color.WHITE else INK)
-        val fill = if (selected) ACCENT else SURFACE
-        val stroke = if (selected) ACCENT else BORDER
-        val mask = shape(c, Color.WHITE, 16)
-        background = RippleDrawable(
-            ColorStateList.valueOf(if (selected) ACCENT_PRESSED else Color.parseColor("#1A000000")),
-            shape(c, fill, 16, if (selected) 0 else stroke), mask
-        )
-        setPadding(dp(c, 13), dp(c, 7), dp(c, 13), dp(c, 7))
-        setOnClickListener { onClick() }
-        isClickable = true
-        isFocusable = true
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { marginEnd = dp(c, 7) }
-    }
+    /** شريحة فلترة Material حقيقية (علامة اختيار أصلية عند التحديد)، لصفّ فلاتر مثل حالات الجولة. */
+    fun chip(c: Context, text: String, selected: Boolean, onClick: () -> Unit): TextView =
+        Chip(c, null, com.google.android.material.R.attr.chipStandaloneStyle).apply {
+            this.text = text
+            textSize = 13f
+            isCheckable = true
+            isChecked = selected
+            isCheckedIconVisible = true
+            checkedIconTint = ColorStateList.valueOf(Color.WHITE)
+            setTextColor(if (selected) Color.WHITE else INK)
+            chipBackgroundColor = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(ACCENT, SURFACE)
+            )
+            chipStrokeColor = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(ACCENT, BORDER)
+            )
+            chipStrokeWidth = dp(c, 1).toFloat()
+            rippleColor = ColorStateList.valueOf(if (selected) ACCENT_PRESSED else Color.parseColor("#1A000000"))
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(c, 7) }
+        }
 
     /** حبة حالة صغيرة (نقطة ملوّنة + نص). */
     fun pill(c: Context, text: String, dot: Int, fill: Int, ink: Int): TextView = TextView(c).apply {

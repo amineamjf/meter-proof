@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.google.android.material.button.MaterialButton
 
 /**
  * غلاف الشاشة الرئيسية: شريط علوي بزر القائمة وعنوان الصفحة، ومحتوى الصفحة الحالية، وقائمة جانبية
@@ -66,12 +67,10 @@ class SideMenu(
             setPadding(dp(8), dp(28), dp(12), dp(10))
         }
         bar.addView(
-            Button(activity).apply {
-                Ui.style(this, Ui.Kind.GHOST, null, compact = true)
-                setCompoundDrawablesRelative(Ui.icon(activity, Ui.Icon.MENU, Color.WHITE, 24), null, null, null)
+            (Ui.button(activity, "", Ui.Kind.GHOST, Ui.Icon.MENU, compact = true) { toggle() } as MaterialButton).apply {
+                iconTint = android.content.res.ColorStateList.valueOf(Color.WHITE)
                 setPadding(dp(14), 0, 0, 0)
                 contentDescription = "القائمة"
-                setOnClickListener { toggle() }
             },
             LinearLayout.LayoutParams(dp(52), dp(44))
         )
@@ -116,11 +115,7 @@ class SideMenu(
             }
         )
         for (d in dests) {
-            val b = Button(activity).apply {
-                text = d.title
-                Ui.style(this, Ui.Kind.GHOST, iconFor(d.id))
-                setOnClickListener { show(d.id); close() }
-            }
+            val b = Ui.button(activity, d.title, Ui.Kind.GHOST, iconFor(d.id)) { show(d.id); close() }
             items[d.id] = b
             drawer.addView(
                 b,

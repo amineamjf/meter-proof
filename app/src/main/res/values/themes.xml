@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      سمة Material Components حقيقية (لا سمة أندرويد الخام القديمة): هذا ما يفعّل MaterialButton
+      وChip وحوارات AlertDialog بالمظهر الرسمي لنفس المكتبة المستعملة في تطبيقات حقيقية كبرى،
+      بدل الاعتماد على رسم يدوي من الصفر. الألوان أدناه تطابق هوية التطبيق (Ui.kt).
+    -->
+    <style name="AppTheme" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">#1769AA</item>
+        <item name="colorPrimaryDark">#0E2A3B</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#1769AA</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorAccent">#1769AA</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#0E2A3B</item>
+        <item name="colorError">#C62A3B</item>
+        <item name="android:windowBackground">#F1F4F7</item>
+        <item name="android:statusBarColor">#0E2A3B</item>
+        <item name="android:navigationBarColor">#F1F4F7</item>
+        <item name="android:textColorPrimary">#0E2A3B</item>
+    </style>
+</resources>

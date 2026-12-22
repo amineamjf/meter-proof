@@ -153,15 +153,10 @@ class MainActivity : Activity() {
 
     private fun button(
         text: String, kind: Ui.Kind = Ui.Kind.SECONDARY, icon: Int? = null, onClick: () -> Unit
-    ): Button {
-        return Button(this).apply {
-            this.text = text
-            Ui.style(this, kind, icon)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-            setOnClickListener { onClick() }
-        }
+    ): Button = Ui.button(this, text, kind, icon, onClick = onClick).apply {
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) }
     }
 
     /**

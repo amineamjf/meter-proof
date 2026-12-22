@@ -31,7 +31,7 @@
         android:allowBackup="false"
         android:label="MeterProof v2"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/AppTheme">
 
         <activity
             android:name=".MainActivity"

@@ -6,9 +6,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.RippleDrawable
-import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -16,6 +13,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
 
 /**
@@ -92,34 +90,6 @@ object Ui {
             cornerRadius = dpf(c, radiusDp)
             if (stroke != 0) setStroke(dp(c, 1), stroke)
         }
-
-    /** يُغمّق لونًا بنسبة [f] (0..1): يُستعمل لحافة الزر البارزة السفلى. */
-    private fun shade(color: Int, f: Float): Int {
-        val a = Color.alpha(color)
-        val r = (Color.red(color) * (1 - f)).toInt()
-        val g = (Color.green(color) * (1 - f)).toInt()
-        val bl = (Color.blue(color) * (1 - f)).toInt()
-        return Color.argb(a, r, g, bl)
-    }
-
-    /**
-     * زر «بارز» حقيقي بلا اعتماد على elevation أندرويد (لا يظهر في كل محاكاة ولا على كل جهاز بنفس القدر):
-     * طبقة سفلى بلون أغمق تُشكّل حافة ثابتة 3dp تحت الوجه، فيبدو الزر كمفتاح لوحة تحكم ميدانية لا بطاقة مسطّحة.
-     * [pressedLook] تُستعمل لحالة الضغط: بلا الحافة، فيبدو الزر منطبقًا لحظة النقر.
-     */
-    private fun raised(
-        c: Context, fill: Int, radiusDp: Int, pressedLook: Boolean = false,
-        rimDp: Int = 3, shadeF: Float = 0.32f, rimColor: Int? = null
-    ): LayerDrawable {
-        val rim = dp(c, rimDp)
-        val base = shape(c, rimColor ?: shade(fill, shadeF), radiusDp)
-        val face = shape(c, fill, radiusDp)
-        val top = if (pressedLook) rim else 0
-        val bottom = if (pressedLook) 0 else rim
-        return LayerDrawable(arrayOf(base, face)).apply {
-            setLayerInset(1, 0, top, 0, bottom)
-        }
-    }
 
     /** أيقونة ملوّنة بحجم [sizeDp]، أو null إن لم تُحمَّل. */
     fun icon(c: Context, res: Int, color: Int, sizeDp: Int = 20) = try {
@@ -217,11 +187,15 @@ object Ui {
         setOnClickListener { onClick() }
     }
 
-    /** بطاقة بيضاء بحد رفيع، رأسية. */
+    /**
+     * بطاقة بيضاء بحد رفيع، رأسية. الظل الخفيف تحتها حقيقي (elevation أندرويد)،
+     * لا رسمًا مزيّفًا: GradientDrawable يشتق المخطط الدائري الصحيح تلقائيًا فيطابق الظل حواف البطاقة.
+     */
     fun card(c: Context): LinearLayout = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
         background = shape(c, SURFACE, 20, BORDER)
         setPadding(dp(c, 18), dp(c, 16), dp(c, 18), dp(c, 18))
+        elevation = dp(c, 2).toFloat()
     }
 
     /**
@@ -323,38 +297,40 @@ object Ui {
         }
     }
 
-    /** بلاطة اختصار: أيقونة فوق نص، تُصفّ اثنتين في الصف. */
-    fun tile(c: Context, text: String, icon: Int, onClick: () -> Unit): LinearLayout = LinearLayout(c).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        val radius = 14
-        val mask = shape(c, Color.WHITE, radius)
-        val normal = raised(c, BG, radius, rimDp = 2, rimColor = Color.parseColor("#D7E0E7"))
-        val pressed = raised(c, BG, radius, pressedLook = true, rimDp = 2, rimColor = Color.parseColor("#D7E0E7"))
-        val states = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), pressed)
-            addState(intArrayOf(), normal)
-        }
-        background = RippleDrawable(ColorStateList.valueOf(Color.parseColor("#14000000")), states, mask)
-        setPadding(dp(c, 10), dp(c, 16), dp(c, 10), dp(c, 14))
+    /**
+     * بلاطة اختصار: أيقونة فوق نص، تُصفّ اثنتين في الصف.
+     * مبنية على MaterialCardView الرسمي: ظل وتموّج حقيقيان يديرهما النظام، لا بروز مرسوم يدويًا.
+     */
+    fun tile(c: Context, text: String, icon: Int, onClick: () -> Unit): View = MaterialCardView(c).apply {
+        radius = dpf(c, 14)
+        cardElevation = dpf(c, 2)
+        strokeWidth = dp(c, 1)
+        strokeColor = Color.parseColor("#D7E0E7")
+        setCardBackgroundColor(BG)
+        rippleColor = ColorStateList.valueOf(Color.parseColor("#14000000"))
         isClickable = true
         isFocusable = true
         contentDescription = text
         setOnClickListener { onClick() }
         addView(LinearLayout(c).apply {
-            background = shape(c, ACCENT_SOFT, 11)
-            setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 8))
-            addView(android.widget.ImageView(c).apply {
-                setImageDrawable(icon(c, icon, ACCENT_INK, 22))
-            }, LinearLayout.LayoutParams(dp(c, 22), dp(c, 22)))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(TextView(c).apply {
-            this.text = text
-            textSize = 14f
-            setTextColor(INK)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(c, 8), 0, 0)
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(c, 10), dp(c, 16), dp(c, 10), dp(c, 14))
+            addView(LinearLayout(c).apply {
+                background = shape(c, ACCENT_SOFT, 11)
+                setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 8))
+                addView(android.widget.ImageView(c).apply {
+                    setImageDrawable(icon(c, icon, ACCENT_INK, 22))
+                }, LinearLayout.LayoutParams(dp(c, 22), dp(c, 22)))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(TextView(c).apply {
+                this.text = text
+                textSize = 14f
+                setTextColor(INK)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(c, 8), 0, 0)
+            })
         })
     }
 

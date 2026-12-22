@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
@@ -88,6 +89,31 @@ object Ui {
             if (stroke != 0) setStroke(dp(c, 1), stroke)
         }
 
+    /** يُغمّق لونًا بنسبة [f] (0..1): يُستعمل لحافة الزر البارزة السفلى. */
+    private fun shade(color: Int, f: Float): Int {
+        val a = Color.alpha(color)
+        val r = (Color.red(color) * (1 - f)).toInt()
+        val g = (Color.green(color) * (1 - f)).toInt()
+        val bl = (Color.blue(color) * (1 - f)).toInt()
+        return Color.argb(a, r, g, bl)
+    }
+
+    /**
+     * زر «بارز» حقيقي بلا اعتماد على elevation أندرويد (لا يظهر في كل محاكاة ولا على كل جهاز بنفس القدر):
+     * طبقة سفلى بلون أغمق تُشكّل حافة ثابتة 3dp تحت الوجه، فيبدو الزر كمفتاح لوحة تحكم ميدانية لا بطاقة مسطّحة.
+     * [pressedLook] تُستعمل لحالة الضغط: بلا الحافة، فيبدو الزر منطبقًا لحظة النقر.
+     */
+    private fun raised(c: Context, fill: Int, radiusDp: Int, pressedLook: Boolean = false): LayerDrawable {
+        val rim = dp(c, 3)
+        val base = shape(c, shade(fill, 0.32f), radiusDp)
+        val face = shape(c, fill, radiusDp)
+        val top = if (pressedLook) rim else 0
+        val bottom = if (pressedLook) 0 else rim
+        return LayerDrawable(arrayOf(base, face)).apply {
+            setLayerInset(1, 0, top, 0, bottom)
+        }
+    }
+
     /** أيقونة ملوّنة بحجم [sizeDp]، أو null إن لم تُحمَّل. */
     fun icon(c: Context, res: Int, color: Int, sizeDp: Int = 20) = try {
         c.getDrawable(res)?.mutate()?.apply {
@@ -106,23 +132,28 @@ object Ui {
         val pressed: Int
         val ink: Int
         val stroke: Int
+        val raisedKind: Boolean
         when (kind) {
-            Kind.PRIMARY -> { fill = ACCENT; pressed = ACCENT_PRESSED; ink = Color.WHITE; stroke = 0 }
-            Kind.SUCCESS -> { fill = LIVE; pressed = LIVE_PRESSED; ink = Color.WHITE; stroke = 0 }
-            Kind.SECONDARY -> { fill = SURFACE; pressed = Color.parseColor("#E8EEF2"); ink = INK; stroke = BORDER }
-            Kind.TONAL -> { fill = ACCENT_SOFT; pressed = Color.parseColor("#CFE2F2"); ink = ACCENT_INK; stroke = 0 }
-            Kind.DANGER -> { fill = SURFACE; pressed = Color.parseColor("#FBE9EB"); ink = DANGER; stroke = Color.parseColor("#EBB9BF") }
-            Kind.GHOST -> { fill = Color.TRANSPARENT; pressed = Color.parseColor("#14000000"); ink = INK; stroke = 0 }
+            Kind.PRIMARY -> { fill = ACCENT; pressed = ACCENT_PRESSED; ink = Color.WHITE; stroke = 0; raisedKind = true }
+            Kind.SUCCESS -> { fill = LIVE; pressed = LIVE_PRESSED; ink = Color.WHITE; stroke = 0; raisedKind = true }
+            Kind.SECONDARY -> { fill = SURFACE; pressed = Color.parseColor("#E8EEF2"); ink = INK; stroke = BORDER; raisedKind = false }
+            Kind.TONAL -> { fill = ACCENT_SOFT; pressed = Color.parseColor("#CFE2F2"); ink = ACCENT_INK; stroke = 0; raisedKind = false }
+            Kind.DANGER -> { fill = SURFACE; pressed = Color.parseColor("#FBE9EB"); ink = DANGER; stroke = Color.parseColor("#EBB9BF"); raisedKind = false }
+            Kind.GHOST -> { fill = Color.TRANSPARENT; pressed = Color.parseColor("#14000000"); ink = INK; stroke = 0; raisedKind = false }
         }
-        val radius = 14
-        val normal = shape(c, fill, radius, stroke)
-        val off = shape(c, DISABLED_FILL, radius)
+        // زاوية أقل استدارة من «الحبة»: مفتاح لوحة تحكم لا شارة متجر تطبيقات
+        val radius = 10
+        val normal = if (raisedKind) raised(c, fill, radius) else shape(c, fill, radius, stroke)
+        val pressedDrawable = if (raisedKind) raised(c, fill, radius, pressedLook = true) else shape(c, pressed, radius, stroke)
+        val off = if (raisedKind) shape(c, DISABLED_FILL, radius) else shape(c, DISABLED_FILL, radius, stroke)
         val states = StateListDrawable().apply {
             addState(intArrayOf(-android.R.attr.state_enabled), off)
+            if (raisedKind) addState(intArrayOf(android.R.attr.state_pressed), pressedDrawable)
             addState(intArrayOf(), normal)
         }
         val mask = shape(c, Color.WHITE, radius)
-        b.background = RippleDrawable(ColorStateList.valueOf(pressed), states, mask)
+        val ripple = if (raisedKind) ColorStateList.valueOf(Color.argb(40, 255, 255, 255)) else ColorStateList.valueOf(pressed)
+        b.background = RippleDrawable(ripple, states, mask)
         b.stateListAnimator = null
         b.elevation = 0f
         b.isAllCaps = false

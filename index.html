@@ -33,20 +33,41 @@ button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 [hidden]{display:none!important}
 
-.btn{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 13px;white-space:nowrap;transition:border-color .12s,background .12s}
-.btn:hover{border-color:var(--accent)}
-.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
-.btn.danger{color:var(--danger)}
-.btn:disabled{opacity:.5;cursor:default}
-.bar-btn{background:transparent;color:var(--bar-fg);border:1px solid #ffffff40;border-radius:6px;padding:6px 12px}
-.bar-btn:hover{border-color:#ffffffa0}
-input,select{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 10px;width:100%}
+/* ---- أزرار: بروز خفيف كزر لوحة تحكم ميدانية (لا مسطّح افتراضي)، ضغطة حقيقية عند النقر */
+.btn{
+  position:relative; isolation:isolate; background:var(--panel); border:1px solid var(--line);
+  border-radius:9px; padding:8px 14px; font-weight:500; white-space:nowrap; color:var(--ink);
+  box-shadow:0 1px 0 #ffffff80 inset, 0 1px 0 var(--line), 0 2px 0 -1px var(--line);
+  transition:transform .08s ease, box-shadow .08s ease, border-color .12s, background .12s;
+}
+@media (prefers-color-scheme: dark){ .btn{ box-shadow:0 1px 0 #ffffff14 inset, 0 2px 0 -1px #00000060; } }
+.btn:hover{border-color:#9fb0bb}
+.btn:active{transform:translateY(1px); box-shadow:0 1px 0 #ffffff40 inset}
+.btn.primary{
+  background:var(--accent); color:var(--accent-fg); border-color:var(--accent); font-weight:600;
+  box-shadow:0 1px 0 #ffffff30 inset, 0 2px 0 -1px #00000030, 0 3px 7px -3px #00000040;
+}
+.btn.primary:hover{background:color-mix(in srgb, var(--accent) 88%, #fff)}
+.btn.primary:active{box-shadow:0 1px 0 #ffffff20 inset}
+.btn.danger{color:var(--danger); border-color:#d9918c}
+.btn.danger:hover{background:var(--danger); color:#fff; border-color:var(--danger)}
+.btn:disabled{opacity:.5; cursor:default; transform:none!important; box-shadow:none!important}
+.bar-btn{background:#ffffff0d; color:var(--bar-fg); border:1px solid #ffffff2e; border-radius:9px; padding:6px 12px; transition:background .12s,border-color .12s}
+.bar-btn:hover{background:#ffffff1c; border-color:#ffffff55}
+.bar-btn:active{background:#ffffff08}
+input,select{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 11px;width:100%;box-shadow:0 1px 0 #ffffff60 inset}
 input:focus-visible,select:focus-visible,.btn:focus-visible,.bar-btn:focus-visible,.chip:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 label{display:block;color:var(--muted);font-size:12px;margin:12px 0 4px}
 
 /* ---- الدخول */
 #login{min-height:100%;display:grid;place-items:center;padding:24px;background:var(--bar)}
-#login form{background:var(--panel);border-radius:10px;padding:28px;width:min(390px,100%);border-top:6px solid var(--accent)}
+#login form{background:var(--panel);border-radius:12px;padding:30px 28px 28px;width:min(390px,100%);box-shadow:0 20px 50px -20px #00000070}
+#login .stripe4{display:flex;gap:3px;margin:-30px -28px 22px;border-radius:12px 12px 0 0;overflow:hidden;height:6px}
+#login .stripe4 i{flex:1;display:block}
+#login .stripe4 i:nth-child(1){background:var(--live)}
+#login .stripe4 i:nth-child(2){background:var(--warn)}
+#login .stripe4 i:nth-child(3){background:var(--lost)}
+#login .stripe4 i:nth-child(4){background:var(--idle)}
 #login h1{font-size:21px;margin:0 0 6px}
 #login p{margin:0 0 16px;color:var(--muted)}
 #login .err{color:var(--danger);min-height:20px;margin:8px 0 0}
@@ -193,6 +214,7 @@ aside{background:var(--panel);border-inline-end:1px solid var(--line);overflow:a
 
 <section id="login" hidden>
   <form id="loginForm" autocomplete="off">
+    <div class="stripe4" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <h1>لوحة متابعة MeterProof</h1>
     <p>أدخل مفتاح المدير للدخول.</p>
     <label for="keyInput">مفتاح المدير</label>

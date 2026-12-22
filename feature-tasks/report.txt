@@ -1,4 +1,4 @@
-OK main 1080x2964
+OK main 1080x3108
 OK sync 1080x918
 OK gallery 1080x2400
 OK instructions 1080x2400

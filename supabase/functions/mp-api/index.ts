@@ -397,6 +397,26 @@ async function admin(req: Request, url: URL, path: string): Promise<Response> {
     return json({ tasks: (tk ?? []).map((x: { id: string }) => ({ ...x, points: (pts ?? []).filter((p: { task_id: string }) => p.task_id === x.id) })) });
   }
 
+  if (path === "/admin/meter-lookup" && req.method === "GET") {
+    const device = url.searchParams.get("device") ?? "";
+    const q = (url.searchParams.get("q") ?? "").trim();
+    if (!UUID_RE.test(device)) return json({ error: "bad_device" }, 400);
+    if (!q) return json({ matches: [] });
+    const { data, error } = await sb.from("mp_records").select("meter,lat,lon,t")
+      .eq("device_id", device).ilike("meter", `${q}%`).neq("meter", "")
+      .not("lat", "is", null).order("t", { ascending: false }).limit(60);
+    if (error) return json({ error: "server_error" }, 500);
+    const seen = new Set<string>();
+    const matches: { meter: string; lat: number; lon: number; t: string }[] = [];
+    for (const r of (data ?? []) as { meter: string; lat: number; lon: number; t: string }[]) {
+      if (seen.has(r.meter)) continue;
+      seen.add(r.meter);
+      matches.push(r);
+      if (matches.length >= 8) break;
+    }
+    return json({ matches });
+  }
+
   if (path === "/admin/photo" && req.method === "GET") {
     const device = url.searchParams.get("device") ?? "";
     const record = url.searchParams.get("record") ?? "";

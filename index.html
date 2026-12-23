@@ -208,6 +208,23 @@ aside{background:var(--panel);border-inline-end:1px solid var(--line);overflow:a
 .tk-pts li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
 .tk-dot{width:10px;height:10px;border-radius:50%;flex:none}
 .tk-name{background:none;border:0;color:var(--ink);font:inherit;cursor:pointer;padding:0;text-align:start}
+.pt-list{display:grid;gap:6px;margin:8px 0}
+.pt-card{display:flex;gap:8px;align-items:center;background:var(--sunk,#f1f5f8);border:1px solid var(--line,#dce3e9);border-radius:10px;padding:7px 10px}
+.pt-card .pt-num{width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--accent-fg,#fff);font-size:12px;font-weight:700;display:grid;place-items:center;flex:none}
+.pt-card .pt-info{flex:1;min-width:0;display:grid;gap:1px}
+.pt-card .pt-title{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pt-card .pt-sub{font-size:11.5px;color:var(--muted,#5b6b78)}
+.pt-card button.pt-del{background:none;border:0;color:var(--danger,#d7263d);font-size:16px;line-height:1;cursor:pointer;padding:2px 4px;flex:none}
+.pt-add{border:1px dashed var(--line,#dce3e9);border-radius:10px;padding:10px;margin-top:6px}
+.pt-add .fld{margin:6px 0}
+.pt-row{display:flex;gap:8px}
+.pt-row .fld{flex:1}
+.pt-sugg-list{margin-top:4px;background:var(--panel,#fff);border:1px solid var(--line,#dce3e9);border-radius:8px;max-height:160px;overflow:auto}
+.pt-sugg-list button{display:block;width:100%;text-align:start;padding:7px 10px;border:0;border-bottom:1px solid var(--line,#dce3e9);background:none;font:inherit;font-size:13px;cursor:pointer}
+.pt-sugg-list button:last-child{border-bottom:0}
+.pt-sugg-list button:hover{background:var(--sunk,#f1f5f8)}
+.pt-loc{font-size:12px;margin:4px 0;color:var(--muted,#5b6b78)}
+.pt-loc.on{color:var(--live,#2e9f5b);font-weight:600}
 </style>
 </head>
 <body>
@@ -1432,7 +1449,12 @@ function offlineBox(){
 var taskData = [];
 var STATUS_AR = {PENDING:'لم يصل', ARRIVED:'وصل', DONE:'أُنجز', SKIPPED:'تُخطّي'};
 var STATUS_COLOR = {PENDING:'#8a949b', ARRIVED:'#f2a900', DONE:'#2e9f5b', SKIPPED:'#d7263d'};
-var taskDraft = {title:'', date:'', mode:'ASK', radius:30, lines:''}, pickOn = false, pickBar = null;
+// taskDraft.points: مصفوفة نقاط جاهزة (لا نص خام يُحلَّل) تُبنى تفاعليًا في taskDialog.
+var taskDraft = {title:'', date:'', mode:'ASK', radius:30, points:[]};
+var ptDraft = {name:'', meterNo:'', mode:'', lat:null, lon:null, locLabel:''};
+var pickOn = null, pickBar = null, pickDevice = null, ptSuggTimer = 0;
+
+function resetPtDraft(){ ptDraft = {name:'', meterNo:'', mode:'', lat:null, lon:null, locLabel:''}; }
 
 function loadTasks(id){
   if (!id) return Promise.resolve();
@@ -1454,19 +1476,11 @@ function drawTasks(){
   map.getSource('tsk2').setData({type:'FeatureCollection', features: selectedId ? feats : []});
 }
 
-function parseTaskLines(text){
-  var pts = [], errs = [];
-  text.split(/\n/).forEach(function(line, i){
-    line = line.trim(); if (!line) return;
-    var parts = line.split(/[,،;\t]/).map(function(x){ return x.trim(); });
-    var name = '', lat, lon, meter = '', addr = '';
-    if (parts.length >= 2 && isFinite(Number(parts[0])) && isFinite(Number(parts[1]))){ lat = Number(parts[0]); lon = Number(parts[1]); name = parts[2] || ''; meter = parts[3] || ''; addr = parts[4] || ''; }
-    else if (parts.length >= 3 && isFinite(Number(parts[1])) && isFinite(Number(parts[2]))){ name = parts[0]; lat = Number(parts[1]); lon = Number(parts[2]); meter = parts[3] || ''; addr = parts[4] || ''; }
-    else { errs.push('السطر ' + (i + 1) + ': الصيغة «الاسم، خط العرض، خط الطول، رقم العداد، العنوان»'); return; }
-    if (Math.abs(lat) > 90 || Math.abs(lon) > 180){ errs.push('السطر ' + (i + 1) + ': إحداثيات خارج المدى'); return; }
-    pts.push({name:name, lat:lat, lon:lon, meterNo:meter, address:addr});
-  });
-  return {pts:pts, errs:errs};
+// يبحث في قراءات هذا العامل السابقة عن عدادات تبدأ بما كتبه المدير، ليقترح موقعها المعروف.
+function meterLookup(deviceId, q, cb){
+  if (!q){ cb([]); return; }
+  api('/admin/meter-lookup?device=' + encodeURIComponent(deviceId) + '&q=' + encodeURIComponent(q))
+    .then(function(j){ cb(j.matches || []); }).catch(function(){ cb([]); });
 }
 
 function tomorrowStr(){ var d = new Date(Date.now() + 86400000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
@@ -1476,39 +1490,126 @@ function taskDialog(d){
   var ov = h('div', {class:'mdl', role:'dialog', 'aria-modal':'true', 'aria-label':'مهمة جديدة'});
   var box = h('div', {class:'mdl-box'});
   box.appendChild(h('h3', {text:'مهمة جديدة للعامل ' + (d.worker_name || '')}));
-  var title = h('input', {type:'text', value:taskDraft.title, placeholder:'مثال: جولة حي السلام'});
+  var title = h('input', {id:'tkTitle', type:'text', value:taskDraft.title, placeholder:'مثال: جولة حي السلام'});
   var date = h('input', {type:'date', value:taskDraft.date});
-  var mode = h('select', {'aria-label':'نمط التصوير'});
-  [['ASK', 'يطلب من العامل تصوير العداد وإدخال القراءة'], ['AUTO', 'تصوير تلقائي في الخلفية عند الوصول']].forEach(function(x){
+  var mode = h('select', {id:'tkMode', 'aria-label':'نمط التصوير الافتراضي'});
+  [['ASK', 'افتراضيًا: يطلب من العامل تصوير العداد وإدخال القراءة'], ['AUTO', 'افتراضيًا: تصوير تلقائي في الخلفية عند الوصول']].forEach(function(x){
     var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; if (taskDraft.mode === x[0]) o.selected = true; mode.appendChild(o);
   });
   var radius = h('input', {type:'number', min:'10', max:'200', value:String(taskDraft.radius)});
-  var lines = h('textarea', {rows:'6', placeholder:'عداد 1، 34.2201، -5.7102، A-100، زنقة 5\n34.2210، -5.7110'}); lines.value = taskDraft.lines;
   box.appendChild(h('label', {class:'fld'}, 'اسم المهمة', title));
   box.appendChild(h('label', {class:'fld'}, 'يوم التنفيذ', date));
-  box.appendChild(h('label', {class:'fld'}, 'نمط التصوير (لكل النقاط)', mode));
+  box.appendChild(h('label', {class:'fld'}, 'نمط التصوير الافتراضي', mode));
   box.appendChild(h('label', {class:'fld'}, 'نصف قطر الوصول بالمتر', radius));
-  box.appendChild(h('label', {class:'fld'}, 'النقاط (سطر لكل نقطة)', lines));
-  var pick = h('button', {class:'chip', type:'button'}, 'أضف نقاطًا بالضغط على الخريطة');
-  box.appendChild(h('div', {class:'chips'}, pick));
+
+  box.appendChild(h('div', {text:'نقاط المهمة', style:'font-weight:600;font-size:13px;margin-top:10px'}));
+  var listEl = h('div', {class:'pt-list'});
+  box.appendChild(listEl);
+
+  function ptCard(p, i){
+    var loc = p.lat != null ? (p.lat.toFixed(5) + '، ' + p.lon.toFixed(5)) : 'بلا موقع بعد';
+    var modeLbl = p.mode === 'AUTO' ? 'تلقائي' : (p.mode === 'ASK' ? 'يطلب تصويرًا' : 'نمط المهمة الافتراضي');
+    var del = h('button', {type:'button', class:'pt-del', 'aria-label':'حذف النقطة', text:'×'});
+    del.addEventListener('click', function(){ taskDraft.points.splice(i, 1); renderPoints(); });
+    return h('div', {class:'pt-card'},
+      h('span', {class:'pt-num', text:String(i + 1)}),
+      h('div', {class:'pt-info'},
+        h('div', {class:'pt-title', text:(p.meterNo ? 'عداد ' + p.meterNo : (p.name || 'نقطة ' + (i + 1)))}),
+        h('div', {class:'pt-sub', text:modeLbl + ' · ' + loc})),
+      del);
+  }
+  function renderPoints(){
+    listEl.textContent = '';
+    if (!taskDraft.points.length){
+      listEl.appendChild(h('div', {class:'note', text:'لا نقاط بعد. أضف نقطة برقم العداد (يقترح موقعه من قراءة سابقة) أو بالضغط على الخريطة.'}));
+    }
+    taskDraft.points.forEach(function(p, i){ listEl.appendChild(ptCard(p, i)); });
+  }
+  renderPoints();
+
+  // نموذج نقطة واحدة في كل مرة: رقم عداد باقتراح موقع من آخر قراءة له، أو تحديد يدوي على الخريطة
+  var addBox = h('div', {class:'pt-add'});
+  var meterIn = h('input', {class:'pt-meter', type:'text', placeholder:'مثال: A-100', value:ptDraft.meterNo});
+  var sugg = h('div', {class:'pt-sugg-list'}); sugg.style.display = 'none';
+  var nameIn = h('input', {class:'pt-name', type:'text', placeholder:'اختياري، وإلا استُعمل رقم العداد', value:ptDraft.name});
+  var ptMode = h('select', {'aria-label':'نمط هذه النقطة'});
+  [['', 'نمط المهمة الافتراضي'], ['ASK', 'يطلب تصويرًا وقراءة'], ['AUTO', 'تصوير تلقائي']].forEach(function(x){
+    var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; if (ptDraft.mode === x[0]) o.selected = true; ptMode.appendChild(o);
+  });
+  var locLine = h('div', {class:'pt-loc' + (ptDraft.lat != null ? ' on' : ''), text: ptDraft.lat != null ? ('📍 ' + ptDraft.locLabel) : 'لم يُحدَّد موقع بعد'});
+  var pickBtn = h('button', {class:'chip', type:'button'}, '📍 تحديد موقع هذه النقطة على الخريطة');
+  var addBtn = h('button', {class:'btn', type:'button'}, '+ أضف هذه النقطة');
+  var bulkBtn = h('button', {class:'chip', type:'button'}, 'أضف عدة نقاط بالضغط على الخريطة');
+  var addMsg = h('div', {class:'note', text:''});
+
+  function syncPtDraft(){ ptDraft.meterNo = meterIn.value.trim(); ptDraft.name = nameIn.value.trim(); ptDraft.mode = ptMode.value; }
+  function setLoc(lat, lon, label){
+    ptDraft.lat = lat; ptDraft.lon = lon; ptDraft.locLabel = label;
+    locLine.className = 'pt-loc on'; locLine.textContent = '📍 ' + label;
+  }
+
+  meterIn.addEventListener('input', function(){
+    syncPtDraft();
+    clearTimeout(ptSuggTimer);
+    var q = meterIn.value.trim();
+    sugg.textContent = ''; sugg.style.display = 'none';
+    if (!q) return;
+    ptSuggTimer = setTimeout(function(){
+      meterLookup(d.id, q, function(matches){
+        sugg.textContent = '';
+        if (!matches.length) return;
+        matches.forEach(function(m){
+          var b = h('button', {type:'button', text:'عداد ' + m.meter + ' — آخر قراءة ' + fmtDateTime(m.t)});
+          b.addEventListener('click', function(){
+            meterIn.value = m.meter; ptDraft.meterNo = m.meter;
+            setLoc(m.lat, m.lon, 'من قراءة سابقة (' + fmtDateTime(m.t) + ')');
+            sugg.textContent = ''; sugg.style.display = 'none';
+          });
+          sugg.appendChild(b);
+        });
+        sugg.style.display = 'block';
+      });
+    }, 250);
+  });
+  nameIn.addEventListener('input', syncPtDraft);
+  ptMode.addEventListener('change', syncPtDraft);
+  pickBtn.addEventListener('click', function(){ syncPtDraft(); save(); ov.remove(); startPick(d, 'single'); });
+  bulkBtn.addEventListener('click', function(){ syncPtDraft(); save(); ov.remove(); startPick(d, 'bulk'); });
+  addBtn.addEventListener('click', function(){
+    syncPtDraft();
+    if (ptDraft.lat == null){ addMsg.textContent = 'حدّد موقع النقطة أولًا: اكتب رقم عداد معروف واختر اقتراحه، أو حدّده على الخريطة'; return; }
+    taskDraft.points.push({name:ptDraft.name, meterNo:ptDraft.meterNo, lat:ptDraft.lat, lon:ptDraft.lon, mode:ptDraft.mode, address:''});
+    resetPtDraft();
+    meterIn.value = ''; nameIn.value = ''; ptMode.value = ''; addMsg.textContent = '';
+    locLine.className = 'pt-loc'; locLine.textContent = 'لم يُحدَّد موقع بعد';
+    renderPoints();
+  });
+
+  addBox.appendChild(h('label', {class:'fld pt-sugg'}, 'رقم العداد', meterIn, sugg));
+  addBox.appendChild(h('label', {class:'fld'}, 'الاسم أو العنوان', nameIn));
+  addBox.appendChild(h('label', {class:'fld'}, 'نمط هذه النقطة', ptMode));
+  addBox.appendChild(locLine);
+  addBox.appendChild(h('div', {class:'chips'}, pickBtn, addBtn));
+  addBox.appendChild(addMsg);
+  box.appendChild(addBox);
+  box.appendChild(h('div', {class:'chips', style:'margin-top:8px'}, bulkBtn));
+
   var msg = h('div', {class:'note', text:''});
   box.appendChild(msg);
-  function save(){ taskDraft = {title:title.value, date:date.value, mode:mode.value, radius:Number(radius.value) || 30, lines:lines.value}; }
-  pick.addEventListener('click', function(){ save(); ov.remove(); startPick(d); });
+  function save(){ taskDraft.title = title.value; taskDraft.date = date.value; taskDraft.mode = mode.value; taskDraft.radius = Number(radius.value) || 30; }
   var go = h('button', {class:'btn primary', type:'button'}, 'أرسل إلى العامل');
   var cancel = h('button', {class:'btn', type:'button'}, 'إلغاء');
   cancel.addEventListener('click', function(){ ov.remove(); });
   go.addEventListener('click', function(){
     save();
-    var r = parseTaskLines(taskDraft.lines);
     if (!taskDraft.title.trim()){ msg.textContent = 'اكتب اسم المهمة'; return; }
-    if (r.errs.length){ msg.textContent = r.errs[0]; return; }
-    if (!r.pts.length){ msg.textContent = 'أضف نقطة واحدة على الأقل'; return; }
+    if (!taskDraft.points.length){ msg.textContent = 'أضف نقطة واحدة على الأقل'; return; }
     var body = {device:d.id, title:taskDraft.title.trim(), date:taskDraft.date || null,
-      points:r.pts.map(function(p, i){ return {name:p.name || ('نقطة ' + (i + 1)), lat:p.lat, lon:p.lon, meterNo:p.meterNo, address:p.address, radius:taskDraft.radius, mode:taskDraft.mode}; })};
+      points:taskDraft.points.map(function(p, i){ return {name:p.name || ('نقطة ' + (i + 1)), lat:p.lat, lon:p.lon, meterNo:p.meterNo, address:p.address, radius:taskDraft.radius, mode:p.mode || taskDraft.mode}; })};
     go.disabled = true; msg.textContent = 'جارٍ الإرسال...';
     api('/admin/create-task', 'POST', body).then(function(){
-      taskDraft = {title:'', date:'', mode:'ASK', radius:30, lines:''};
+      taskDraft = {title:'', date:'', mode:'ASK', radius:30, points:[]};
+      resetPtDraft();
       ov.remove(); loadTasks(d.id);
     }).catch(function(e){ go.disabled = false; msg.textContent = e.message; });
   });
@@ -1516,19 +1617,28 @@ function taskDialog(d){
   ov.appendChild(box); document.body.appendChild(ov);
 }
 
-function startPick(d){
-  pickOn = true;
+function startPick(d, kind){
+  pickOn = kind; pickDevice = d;
   pickBar = h('div', {id:'pickBar', role:'status', style:'position:fixed;top:10px;inset-inline:10px;max-width:460px;margin-inline:auto;z-index:55;background:#0e2a3b;color:#fff;padding:10px 14px;border-radius:12px;display:flex;gap:10px;align-items:center'});
-  var cnt = h('span', {id:'pickCnt', text:'اضغط على الخريطة لإضافة نقطة'});
-  var done = h('button', {class:'btn primary', type:'button'}, 'تم');
-  done.addEventListener('click', function(){ pickOn = false; pickBar.remove(); pickBar = null; taskDialog(d); });
-  pickBar.appendChild(cnt); pickBar.appendChild(done);
+  var cnt = h('span', {id:'pickCnt', text: kind === 'single' ? 'اضغط نقطة واحدة على الخريطة لتحديد موقعها' : 'اضغط على الخريطة لإضافة نقاط، ثم اضغط «تم»'});
+  pickBar.appendChild(cnt);
+  if (kind === 'bulk'){
+    var done = h('button', {class:'btn primary', type:'button'}, 'تم');
+    done.addEventListener('click', function(){ var dv = pickDevice; pickOn = null; pickDevice = null; pickBar.remove(); pickBar = null; taskDialog(dv); });
+    pickBar.appendChild(done);
+  }
   document.body.appendChild(pickBar);
 }
 function onMapPick(e){
-  if (!pickOn) return;
-  var n = taskDraft.lines.split(/\n/).filter(function(x){ return x.trim(); }).length + 1;
-  taskDraft.lines = (taskDraft.lines ? taskDraft.lines.replace(/\s+$/, '') + '\n' : '') + 'نقطة ' + n + '، ' + e.lngLat.lat.toFixed(6) + '، ' + e.lngLat.lng.toFixed(6);
+  if (!pickOn || !pickDevice) return;
+  if (pickOn === 'single'){
+    ptDraft.lat = e.lngLat.lat; ptDraft.lon = e.lngLat.lng; ptDraft.locLabel = 'مُحدَّد يدويًا على الخريطة';
+    var dv = pickDevice; pickOn = null; pickDevice = null; pickBar.remove(); pickBar = null;
+    taskDialog(dv);
+    return;
+  }
+  var n = taskDraft.points.length + 1;
+  taskDraft.points.push({name:'نقطة ' + n, meterNo:'', lat:e.lngLat.lat, lon:e.lngLat.lng, mode:''});
   var c = $('pickCnt'); if (c) c.textContent = 'أُضيفت ' + n + ' نقطة. اضغط لإضافة المزيد ثم «تم»';
 }
 

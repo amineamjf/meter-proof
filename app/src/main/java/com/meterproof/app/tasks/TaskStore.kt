@@ -30,7 +30,8 @@ object TaskStore {
         var reading: String,
         var recordId: String,
         var dirty: Boolean,
-        var uploaded: Boolean
+        var uploaded: Boolean,
+        var uploadError: String = ""
     ) {
         fun label(): String = if (name.isNotBlank()) name else "نقطة $idx"
         fun toJson(): JSONObject = JSONObject()
@@ -39,7 +40,7 @@ object TaskStore {
             .put("lat", lat).put("lon", lon).put("radius", radius).put("mode", mode)
             .put("status", status).put("arrivedAt", arrivedAt).put("doneAt", doneAt)
             .put("reading", reading).put("recordId", recordId)
-            .put("dirty", dirty).put("uploaded", uploaded)
+            .put("dirty", dirty).put("uploaded", uploaded).put("uploadError", uploadError)
 
         companion object {
             fun fromJson(j: JSONObject) = Point(
@@ -47,7 +48,8 @@ object TaskStore {
                 j.optString("name"), j.optString("meterNo"), j.optString("address"),
                 j.getDouble("lat"), j.getDouble("lon"), j.optInt("radius", 30), j.optString("mode", "ASK"),
                 j.optString("status", "PENDING"), j.optLong("arrivedAt"), j.optLong("doneAt"),
-                j.optString("reading"), j.optString("recordId"), j.optBoolean("dirty"), j.optBoolean("uploaded")
+                j.optString("reading"), j.optString("recordId"), j.optBoolean("dirty"), j.optBoolean("uploaded"),
+                j.optString("uploadError", "")
             )
         }
     }
@@ -133,7 +135,7 @@ object TaskStore {
                         p.getDouble("lat"), p.getDouble("lon"), p.optInt("radius_m", 30),
                         p.optString("mode", "ASK"), status,
                         old?.arrivedAt ?: 0L, old?.doneAt ?: 0L, old?.reading ?: "", old?.recordId ?: "",
-                        old?.dirty ?: false, old?.uploaded ?: false
+                        old?.dirty ?: false, old?.uploaded ?: false, old?.uploadError ?: ""
                     )
                 )
             }
@@ -202,7 +204,13 @@ object TaskStore {
         Pair(a.toString(), ids)
     }
 
-    /** بعد نجاح الإرسال: ننظّف علامة dirty لما لم يتغيّر أثناء الإرسال. */
+    /**
+     * ننظّف علامة dirty فقط لما أكّد الخادم تحديثه فعلًا ([ids]) ولم يتغيّر محليًا أثناء الإرسال.
+     * [sentJson] هو ما حاولنا إرساله (من [pendingUpdates]) و[ids] هي المعرّفات التي ردّ الخادم
+     * بأنها طابقت صفًا فعلًا تحدَّث، لا مجرّد ما أُرسل: نقطة أُرسلت لكن لم يؤكّد الخادم تحديثها
+     * (معرّف غير موجود، أو ردّ خادم لا يحمل هذا التأكيد) تبقى dirty فتُعاد في المزامنة التالية
+     * بدل أن تُعتبر مُزامَنة خطأً.
+     */
     fun clearDirty(ctx: Context, sentJson: String, ids: List<String>) = synchronized(lock) {
         val sent = HashMap<String, JSONObject>()
         try {
@@ -218,13 +226,36 @@ object TaskStore {
         save(ctx)
     }
 
-    /** نقاط أُنجزت ولها صورة لم تُرفع بعد. */
+    /**
+     * نقاط أُنجزت ولها صورة لم تُرفع بعد ولم يُسجَّل لها خطأ رفع دائم بعد.
+     * نقطة فشل رفعها بخطأ دائم (ملف مفقود، حجم كبير، صيغة غير صالحة...) تبقى محفوظة محليًا
+     * ومعلَّمة بـ[Point.uploadError] لمن يراجعها، لكنها لا تُعاد تلقائيًا كل مزامنة.
+     */
     fun needingPhoto(ctx: Context): List<Point> = synchronized(lock) {
-        load(ctx).filter { it.status == "DONE" && it.recordId.isNotEmpty() && !it.uploaded }
+        load(ctx).filter { it.status == "DONE" && it.recordId.isNotEmpty() && !it.uploaded && it.uploadError.isEmpty() }
     }
 
+    /** لا تُستدعى إلا بعد تأكيد الخادم استلام الصورة (ردّ 2xx). */
     fun markUploaded(ctx: Context, id: String) = synchronized(lock) {
-        load(ctx).firstOrNull { it.id == id }?.uploaded = true
+        load(ctx).firstOrNull { it.id == id }?.let { it.uploaded = true; it.uploadError = "" }
         save(ctx)
+    }
+
+    /**
+     * يسجّل أن رفع صورة هذه النقطة فشل فشلاً لا تُجدي معه إعادة المحاولة بنفس الملف
+     * (ملف مفقود، حجم أكبر من الحد المسموح، صيغة رفضها الخادم، أو خطأ غير متوقع).
+     * لا يضع uploaded=true أبدًا: الدليل المحلي يبقى كما هو، والنقطة تُستبعد من إعادة المحاولة
+     * التلقائية حتى تُراجَع، لا أنها نُجحت. يُسجَّل الخطأ أيضًا في [Settings.lastError] الموجودة
+     * أصلًا فتظهر في حالة الجهاز بالتطبيق وفي لوحة المدير عبر المزامنة التالية.
+     */
+    fun markUploadFailed(ctx: Context, id: String, reason: String) = synchronized(lock) {
+        load(ctx).firstOrNull { it.id == id }?.uploadError = reason.take(200)
+        save(ctx)
+        try { com.meterproof.app.Settings(ctx).lastError = reason.take(200) } catch (e: Exception) { }
+    }
+
+    /** نقاط يحتاج رفع صورتها إلى مراجعة يدوية (خطأ دائم لا يُحَل بإعادة المحاولة وحدها). */
+    fun uploadFailures(ctx: Context): List<Point> = synchronized(lock) {
+        load(ctx).filter { it.uploadError.isNotEmpty() }
     }
 }

@@ -1,0 +1,57 @@
+package com.meterproof.app.sync
+
+import com.meterproof.app.EvidenceStore
+import com.meterproof.app.tasks.TaskStore
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * يغطي مسارَي الفشل المحليَّين في [SyncManager.uploadTaskPhotos] اللذين لا يحتاجان شبكة
+ * فعليًا (ملف صورة مفقود، وملف أكبر من الحد المسموح): كانا سابقًا يُعلَّمان "مرفوع" رغم عدم
+ * وصول أي صورة فعلية للخادم. مسارات رموز HTTP نفسها مُغطاة بلا شبكة في
+ * [SyncManagerPhotoUploadTest] عبر الدالة الخالصة [SyncManager.photoUploadOutcome].
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SyncManagerUploadTaskPhotosTest {
+
+    private val ctx get() = RuntimeEnvironment.getApplication()
+
+    private fun seedDonePoint(recordId: String) {
+        val point = JSONObject()
+            .put("id", "p1").put("idx", 1).put("name", "عداد تجريبي").put("meter_no", "A-1")
+            .put("address", "").put("lat", 34.0).put("lon", -5.0).put("radius_m", 30).put("mode", "ASK")
+            .put("status", "PENDING")
+        val task = JSONObject().put("id", "t1").put("title", "مهمة").put("points", JSONArray().put(point))
+        TaskStore.applyServer(ctx, 1, JSONArray().put(task))
+        TaskStore.markCaptured(ctx, "p1", recordId, 1000L)
+    }
+
+    @Test fun missingLocalFile_isFlaggedForReview_neverMarkedUploaded() {
+        seedDonePoint("rec-missing")
+        // عمدًا: لا نكتب ملف الصورة، فتبقى store.imageFile(id) غير موجودة
+        SyncManager.uploadTaskPhotos(ctx, "fake-token", EvidenceStore(ctx))
+        val p = TaskStore.get(ctx, "p1")!!
+        assertFalse("missing evidence file must never be reported as uploaded", p.uploaded)
+        assertTrue("missing evidence file must be flagged for investigation", p.uploadError.isNotEmpty())
+    }
+
+    @Test fun oversizedLocalFile_isFlaggedForReview_neverMarkedUploaded() {
+        seedDonePoint("rec-big")
+        val store = EvidenceStore(ctx)
+        val f = store.imageFile("rec-big")
+        f.parentFile?.mkdirs()
+        f.writeBytes(ByteArray(3_000_001))
+        SyncManager.uploadTaskPhotos(ctx, "fake-token", store)
+        val p = TaskStore.get(ctx, "p1")!!
+        assertFalse("an oversized file must never be reported as uploaded", p.uploaded)
+        assertTrue("an oversized file must be flagged for investigation", p.uploadError.isNotEmpty())
+    }
+}

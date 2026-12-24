@@ -30,4 +30,10 @@ object TaskLogic {
     }
 
     fun shouldFire(now: Long, lastFiredAt: Long): Boolean = now - lastFiredAt >= COOLDOWN_MS
+
+    /**
+     * هل تحتاج هذه النقطة فتح نافذة «صوّر العداد» لإدخال القراءة فقط (الصورة محفوظة أصلًا)؟
+     * ينطبق على أي نمط (ASK أو AUTO): نقطة أُنجزت (صُوّرت) ولم تُدخَل قراءتها بعد.
+     */
+    fun needsReadingEntry(status: String, reading: String): Boolean = status == "DONE" && reading.isEmpty()
 }

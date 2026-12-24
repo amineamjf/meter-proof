@@ -23,9 +23,16 @@ class TaskStoreClearDirtyTest {
 
     private val ctx get() = RuntimeEnvironment.getApplication()
 
-    private fun seedOnePoint() {
+    // معرّف فريد لكل اختبار: TaskStore كائن مفرد (object) ذاكرته (cache) الداخلية لا تُصفَّر
+    // بالضرورة بين دوال اختبار داخل نفس الفئة (يعتمد على كيفية تشغيل Robolectric)، فإعادة استخدام
+    // نفس المعرّف الحرفي عبر اختبارات مختلفة قد يُسرّب حالة اختبار سابق (dirty/status) إلى هذا
+    // الاختبار. معرّف جديد لكل اختبار يضمن عزلًا حقيقيًا بلا الاعتماد على تفاصيل تنفيذ الاختبار.
+    private var seq = 0
+    private fun newId(): String = "p-clear-${System.nanoTime()}-${seq++}"
+
+    private fun seedOnePoint(id: String) {
         val point = JSONObject()
-            .put("id", "p1").put("idx", 1).put("name", "عداد تجريبي").put("meter_no", "A-1")
+            .put("id", id).put("idx", 1).put("name", "عداد تجريبي").put("meter_no", "A-1")
             .put("address", "").put("lat", 34.0).put("lon", -5.0).put("radius_m", 30).put("mode", "ASK")
             .put("status", "PENDING")
         val task = JSONObject().put("id", "t1").put("title", "مهمة").put("points", JSONArray().put(point))
@@ -33,31 +40,34 @@ class TaskStoreClearDirtyTest {
     }
 
     @Test fun unconfirmedUpdate_staysDirty_soItIsResentNextSync() {
-        seedOnePoint()
-        TaskStore.markArrived(ctx, "p1", 1000L)
+        val id = newId()
+        seedOnePoint(id)
+        TaskStore.markArrived(ctx, id, 1000L)
         val (sentJson, _) = TaskStore.pendingUpdates(ctx)
         // الخادم ردّ 2xx لكن لم يؤكّد تحديث هذه النقطة تحديدًا (مثلًا: لم تُطابق صفًا)
         TaskStore.clearDirty(ctx, sentJson, emptyList())
         assertTrue("an update the server never confirmed must not be dropped from the resend queue",
-            TaskStore.get(ctx, "p1")!!.dirty)
+            TaskStore.get(ctx, id)!!.dirty)
     }
 
     @Test fun confirmedUpdate_withNoConcurrentChange_isCleared() {
-        seedOnePoint()
-        TaskStore.markArrived(ctx, "p1", 1000L)
+        val id = newId()
+        seedOnePoint(id)
+        TaskStore.markArrived(ctx, id, 1000L)
         val (sentJson, ids) = TaskStore.pendingUpdates(ctx)
         TaskStore.clearDirty(ctx, sentJson, ids)
-        assertFalse(TaskStore.get(ctx, "p1")!!.dirty)
+        assertFalse(TaskStore.get(ctx, id)!!.dirty)
     }
 
     @Test fun confirmedUpdate_butChangedLocallyDuringTheRoundTrip_staysDirty() {
-        seedOnePoint()
-        TaskStore.markArrived(ctx, "p1", 1000L)
+        val id = newId()
+        seedOnePoint(id)
+        TaskStore.markArrived(ctx, id, 1000L)
         val (sentJson, ids) = TaskStore.pendingUpdates(ctx)
         // تغيير محلي جديد يصل أثناء رحلة الشبكة (مثلًا: التُقطت الصورة قبل عودة ردّ المزامنة)
-        TaskStore.markCaptured(ctx, "p1", "rec-9", 2000L)
+        TaskStore.markCaptured(ctx, id, "rec-9", 2000L)
         TaskStore.clearDirty(ctx, sentJson, ids)
         assertTrue("a newer local change made during the request must survive even if the server confirmed the older value",
-            TaskStore.get(ctx, "p1")!!.dirty)
+            TaskStore.get(ctx, id)!!.dirty)
     }
 }

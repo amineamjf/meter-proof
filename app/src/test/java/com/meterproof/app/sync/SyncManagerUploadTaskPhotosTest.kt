@@ -24,33 +24,40 @@ class SyncManagerUploadTaskPhotosTest {
 
     private val ctx get() = RuntimeEnvironment.getApplication()
 
-    private fun seedDonePoint(recordId: String) {
+    // معرّف فريد لكل اختبار (انظر الملاحظة في TaskStoreClearDirtyTest حول عزل TaskStore بين الاختبارات).
+    private var seq = 0
+    private fun newId(): String = "p-photo-${System.nanoTime()}-${seq++}"
+
+    private fun seedDonePoint(id: String, recordId: String) {
         val point = JSONObject()
-            .put("id", "p1").put("idx", 1).put("name", "عداد تجريبي").put("meter_no", "A-1")
+            .put("id", id).put("idx", 1).put("name", "عداد تجريبي").put("meter_no", "A-1")
             .put("address", "").put("lat", 34.0).put("lon", -5.0).put("radius_m", 30).put("mode", "ASK")
             .put("status", "PENDING")
         val task = JSONObject().put("id", "t1").put("title", "مهمة").put("points", JSONArray().put(point))
         TaskStore.applyServer(ctx, 1, JSONArray().put(task))
-        TaskStore.markCaptured(ctx, "p1", recordId, 1000L)
+        TaskStore.markCaptured(ctx, id, recordId, 1000L)
     }
 
     @Test fun missingLocalFile_isFlaggedForReview_neverMarkedUploaded() {
-        seedDonePoint("rec-missing")
+        val id = newId()
+        seedDonePoint(id, "rec-missing-$id")
         // عمدًا: لا نكتب ملف الصورة، فتبقى store.imageFile(id) غير موجودة
         SyncManager.uploadTaskPhotos(ctx, "fake-token", EvidenceStore(ctx))
-        val p = TaskStore.get(ctx, "p1")!!
+        val p = TaskStore.get(ctx, id)!!
         assertFalse("missing evidence file must never be reported as uploaded", p.uploaded)
         assertTrue("missing evidence file must be flagged for investigation", p.uploadError.isNotEmpty())
     }
 
     @Test fun oversizedLocalFile_isFlaggedForReview_neverMarkedUploaded() {
-        seedDonePoint("rec-big")
+        val id = newId()
+        val recordId = "rec-big-$id"
+        seedDonePoint(id, recordId)
         val store = EvidenceStore(ctx)
-        val f = store.imageFile("rec-big")
+        val f = store.imageFile(recordId)
         f.parentFile?.mkdirs()
         f.writeBytes(ByteArray(3_000_001))
         SyncManager.uploadTaskPhotos(ctx, "fake-token", store)
-        val p = TaskStore.get(ctx, "p1")!!
+        val p = TaskStore.get(ctx, id)!!
         assertFalse("an oversized file must never be reported as uploaded", p.uploaded)
         assertTrue("an oversized file must be flagged for investigation", p.uploadError.isNotEmpty())
     }

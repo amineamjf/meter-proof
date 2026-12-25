@@ -258,4 +258,22 @@ object TaskStore {
     fun uploadFailures(ctx: Context): List<Point> = synchronized(lock) {
         load(ctx).filter { it.uploadError.isNotEmpty() }
     }
+
+    /**
+     * طلب يدوي من العامل لإعادة محاولة رفع صورة فشلت فشلًا دائمًا (مثلًا بعد حذف الملف المفقود
+     * القديم والتقاط صورة جديدة لنفس النقطة، أو بعد إصلاح سبب الرفض على الخادم).
+     *
+     * يمسح [Point.uploadError] فقط — لا يغيّر [Point.uploaded] ولا [Point.recordId] ولا يمسّ ملف
+     * الصورة في [com.meterproof.app.EvidenceStore] إطلاقًا. بعدها تعود النقطة تلقائيًا ضمن
+     * [needingPhoto] فتُحاول [com.meterproof.app.sync.SyncManager] رفعها في دورة المزامنة التالية
+     * بالضبط كأي صورة لم تُرفع بعد؛ فشلت الإعادة مرة أخرى؟ ستُسجَّل في uploadError من جديد
+     * بنفس آلية [markUploadFailed] المعتادة، فلا حلقة لا نهائية ولا افتراض نجاح كاذب.
+     * لا تفعل شيئًا إن لم تكن هذه النقطة في حالة فشل أصلًا (لا خطأ في ذلك، تُتجاهَل بصمت).
+     */
+    fun retryUpload(ctx: Context, id: String) = synchronized(lock) {
+        val p = load(ctx).firstOrNull { it.id == id } ?: return@synchronized
+        if (p.uploadError.isEmpty()) return@synchronized
+        p.uploadError = ""
+        save(ctx)
+    }
 }

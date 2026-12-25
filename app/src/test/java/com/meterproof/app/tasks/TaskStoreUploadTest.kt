@@ -81,4 +81,66 @@ class TaskStoreUploadTest {
             "صيغة غير صالحة", p.uploadError)
         assertFalse(p.uploaded)
     }
+
+    // --- retryUpload: طلب العامل اليدوي بعد التحذير الجديد في TaskListActivity ---
+
+    @Test fun retryUpload_clearsErrorOnly_leavesUploadedAndRecordIdAndFileUntouched() {
+        val id = newId()
+        seedOnePoint(id)
+        TaskStore.markCaptured(ctx, id, "rec-9", 1000L)
+        TaskStore.markUploadFailed(ctx, id, "ملف مفقود")
+        TaskStore.retryUpload(ctx, id)
+        val p = TaskStore.get(ctx, id)!!
+        assertEquals("retryUpload must clear only the error flag", "", p.uploadError)
+        assertFalse("retryUpload must never fabricate a success", p.uploaded)
+        assertEquals("retryUpload must not touch which evidence record this point points at",
+            "rec-9", p.recordId)
+    }
+
+    @Test fun retryUpload_putsThePointBackIntoNeedingPhoto_soNextSyncAttemptsItNaturally() {
+        val id = newId()
+        seedOnePoint(id)
+        TaskStore.markCaptured(ctx, id, "rec-1", 1000L)
+        TaskStore.markUploadFailed(ctx, id, "خطأ خادم 500")
+        assertTrue(TaskStore.needingPhoto(ctx).none { it.id == id })
+        TaskStore.retryUpload(ctx, id)
+        assertTrue("after retryUpload the point must flow through the normal upload cycle again",
+            TaskStore.needingPhoto(ctx).any { it.id == id })
+    }
+
+    @Test fun retryUpload_onAPointWithNoFailure_doesNothing() {
+        val id = newId()
+        seedOnePoint(id)
+        TaskStore.markCaptured(ctx, id, "rec-1", 1000L)
+        // لا خطأ مسجَّل أصلًا (ما زالت قيد الرفع العادي)
+        TaskStore.retryUpload(ctx, id)
+        val p = TaskStore.get(ctx, id)!!
+        assertEquals("", p.uploadError)
+        assertFalse(p.uploaded)
+    }
+
+    @Test fun retryUpload_canFailAgainRepeatedly_withoutEverClaimingSuccess() {
+        val id = newId()
+        seedOnePoint(id)
+        TaskStore.markCaptured(ctx, id, "rec-1", 1000L)
+        // محاولة 1: تفشل
+        TaskStore.markUploadFailed(ctx, id, "ملف مفقود")
+        assertEquals("ملف مفقود", TaskStore.get(ctx, id)!!.uploadError)
+        // العامل يطلب إعادة المحاولة
+        TaskStore.retryUpload(ctx, id)
+        assertEquals("", TaskStore.get(ctx, id)!!.uploadError)
+        // محاولة 2: تفشل مجددًا (نفس السبب أو سبب آخر) — لا حلقة لا نهائية ولا نجاح وهمي
+        TaskStore.markUploadFailed(ctx, id, "ملف مفقود")
+        var p = TaskStore.get(ctx, id)!!
+        assertEquals("ملف مفقود", p.uploadError)
+        assertFalse(p.uploaded)
+        assertTrue(TaskStore.needingPhoto(ctx).none { it.id == id })
+        // العامل يحاول مرة ثالثة بعد إصلاح السبب فعليًا هذه المرة
+        TaskStore.retryUpload(ctx, id)
+        TaskStore.markUploaded(ctx, id)
+        p = TaskStore.get(ctx, id)!!
+        assertTrue("a third, genuinely successful retry must still be able to mark the point uploaded",
+            p.uploaded)
+        assertEquals("", p.uploadError)
+    }
 }

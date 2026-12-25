@@ -158,7 +158,15 @@ object TaskStore {
         }
     }
 
-    /** صورة العداد التُقطت وسُجّلت: النقطة أُنجزت (القراءة تُدخل لاحقًا في نمط ASK). */
+    /**
+     * صورة العداد التُقطت وسُجّلت: النقطة أُنجزت (القراءة تُدخل لاحقًا في نمط ASK).
+     *
+     * يُستدعى أيضًا لإعادة تصوير نقطة سبق أن فشل رفع صورتها (recordId جديد من سجل جديد تمامًا في
+     * EvidenceStore، لا تعديلًا للصورة القديمة): [uploadError] القديم يُمسح هنا لأنه كان يخصّ
+     * [Point.recordId] السابق حصرًا، وهذا السجل الجديد لم يُحاوَل رفعه بعد فلا يجوز أن يبقى مرتبطًا
+     * بخطأ لا يخصّه — وإلا بقيت النقطة مستبعدة من [needingPhoto] رغم وجود صورة جديدة صالحة بانتظار
+     * الرفع. [reading] لا تُمسّ هنا أبدًا فتبقى القراءة المحفوظة كما هي.
+     */
     fun markCaptured(ctx: Context, id: String, recordId: String, now: Long) = synchronized(lock) {
         val p = load(ctx).firstOrNull { it.id == id } ?: return@synchronized
         p.status = "DONE"
@@ -167,6 +175,7 @@ object TaskStore {
         if (p.arrivedAt == 0L) p.arrivedAt = now
         p.dirty = true
         p.uploaded = false
+        p.uploadError = ""
         save(ctx)
     }
 

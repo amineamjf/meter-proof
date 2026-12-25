@@ -138,6 +138,16 @@ class TaskListActivity : Activity() {
                     ).show()
                     render()
                 })
+                // مسار واضح لإعادة التصوير إن كان الملف الأصلي نفسه هو سبب المشكلة (تالف/مفقود)،
+                // لا مجرد إعادة محاولة رفع نفس الملف. يعمل مهما كانت حالة النقطة (حتى DONE) ومهما
+                // كان نمطها (AUTO أو يدوي): TaskCaptureActivity تعرض «إعادة التصوير» تلقائيًا لأي
+                // نقطة مُصوَّرة أصلًا (انظر refresh() هناك)، وتصويرها من جديد يسجّل صورة جديدة
+                // بمعرّف جديد تمامًا عبر مسار الالتقاط المعتاد (CaptureService.captureForTask)
+                // ويستبدل بها الصورة الفاشلة؛ TaskStore.markCaptured يمسح uploadError القديم حينها
+                // لأنه يخصّ الصورة القديمة فقط، فتدخل الصورة الجديدة دورة الرفع المعتادة بلا خطأ عالق.
+                card.addView(Ui.button(this, "إعادة تصوير صورة الإثبات", Ui.Kind.DANGER, null, true) {
+                    startActivity(Intent(this, TaskCaptureActivity::class.java).putExtra(TaskCaptureActivity.EXTRA_POINT, p.id))
+                })
             }
             if (p.mode != "AUTO" && p.status != "DONE" && p.status != "SKIPPED") {
                 card.addView(Ui.button(this, "تصوير الآن", Ui.Kind.PRIMARY, null, true) {

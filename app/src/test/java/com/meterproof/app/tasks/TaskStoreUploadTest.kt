@@ -119,6 +119,38 @@ class TaskStoreUploadTest {
         assertFalse(p.uploaded)
     }
 
+    // --- إعادة التصوير (زر «إعادة تصوير صورة الإثبات» في TaskListActivity) ---
+
+    @Test fun recapturingAfterAFailure_clearsTheStaleErrorAndPointsAtTheNewRecord_keepingTheReading() {
+        val id = newId()
+        seedOnePoint(id)
+        TaskStore.markCaptured(ctx, id, "rec-old-failed", 1000L)
+        TaskStore.setReading(ctx, id, "12345")
+        TaskStore.markUploadFailed(ctx, id, "ملف تالف")
+        assertTrue(TaskStore.needingPhoto(ctx).none { it.id == id })
+
+        // العامل يضغط «إعادة تصوير صورة الإثبات»، يلتقط صورة جديدة فعليًا (CaptureService ينشئ
+        // سجل أدلة جديدًا تمامًا بمعرّف جديد ثم يستدعي markCaptured، تمامًا كأي تصوير جديد)
+        TaskStore.markCaptured(ctx, id, "rec-new", 2000L)
+
+        val p = TaskStore.get(ctx, id)!!
+        assertEquals(
+            "a fresh capture must point at the new evidence record, not the old failed one",
+            "rec-new", p.recordId
+        )
+        assertEquals(
+            "the stale error belonged only to the old record; it must not block the new photo",
+            "", p.uploadError
+        )
+        assertFalse("a brand-new photo has not been attempted yet, so it is not uploaded=true", p.uploaded)
+        assertEquals("the reading entered before the re-shoot must survive it", "12345", p.reading)
+        assertEquals("DONE", p.status)
+        assertTrue(
+            "the new photo must flow through the normal upload cycle like any other capture",
+            TaskStore.needingPhoto(ctx).any { it.id == id }
+        )
+    }
+
     @Test fun retryUpload_canFailAgainRepeatedly_withoutEverClaimingSuccess() {
         val id = newId()
         seedOnePoint(id)

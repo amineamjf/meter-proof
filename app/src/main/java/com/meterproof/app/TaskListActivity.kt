@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import com.meterproof.app.sync.SyncManager
 import com.meterproof.app.tasks.TaskStore
 
@@ -65,6 +66,20 @@ class TaskListActivity : Activity() {
 
     private fun render() {
         list.removeAllViews()
+        // بانر دائم (لا يعتمد على Settings.lastError العام الذي قد يُستبدَل بأي خطأ لاحق): الخادم
+        // لا يدعم تأكيد تحديثات المهام منذ عدة دورات مزامنة متتالية — عدم توافق إصدار حقيقي، لا
+        // عطل شبكة عابر (انظر SyncManager.taskAckMismatchStreakAfter). لا فقدان بيانات، فقط تأخير
+        // التأكيد؛ القراءات والحالات محفوظة محليًا وتُعاد تلقائيًا.
+        if (SyncManager.isTaskAckVersionMismatch(Settings(this).taskAckMissingStreak)) {
+            list.addView(TextView(this).apply {
+                text = "⚠ الخادم المتصل به هذا الجهاز أقدم من التطبيق: لا يؤكّد استلام تحديثات " +
+                    "المهام بعد. القراءات والحالات محفوظة محليًا بأمان ولن تضيع، لكنها ستبقى " +
+                    "«غير مؤكَّدة» حتى يُحدَّث الخادم. أبلغ المسؤول."
+                textSize = 13f
+                setTextColor(Ui.DANGER)
+                setPadding(0, 0, 0, Ui.dp(this@TaskListActivity, 8))
+            })
+        }
         val pts = TaskStore.all(this)
         if (pts.isEmpty()) {
             list.addView(TextView(this).apply {
@@ -94,10 +109,46 @@ class TaskListActivity : Activity() {
                 textSize = 16f
                 setTextColor(Ui.INK)
             })
+            // "جارٍ رفع الصورة" تشمل حالتين بنفس المعنى: صورة جديدة لم تُرفع بعد، أو صورة أُعيدت
+            // محاولتها للتو (uploadError مُسحت لكن المزامنة لم تؤكّد النجاح بعد) — حالة واحدة واضحة
+            // بدل اختفاء التحذير بصمت فور الضغط على «إعادة المحاولة».
+            val uploading = com.meterproof.app.tasks.TaskLogic.isUploadingPhoto(
+                p.status, p.recordId, p.uploaded, p.uploadError
+            )
+            val uploadNote = if (uploading) " · جارٍ رفع صورة الإثبات…" else ""
             card.addView(TextView(this).apply {
-                text = statusAr(p.status) + reading + " (" + mode + ")"
+                text = statusAr(p.status) + reading + " (" + mode + ")" + uploadNote
                 textSize = 14f
             })
+            // صورة إثبات هذه النقطة فشل رفعها فشلًا دائمًا (ملف مفقود/كبير/صيغة مرفوضة...):
+            // تحذير واضح لكل نقطة بعينها (لا نعتمد على Settings.lastError العام الذي يُستبدَل
+            // بأي خطأ لاحق)، مع زر يعيدها إلى دورة المزامنة العادية دون مسّ الصورة الأصلية.
+            if (p.uploadError.isNotEmpty()) {
+                card.addView(TextView(this).apply {
+                    text = "⚠ صورة الإثبات لم يتأكَّد وصولها إلى الخادم بعد: ${p.uploadError}"
+                    textSize = 13f
+                    setTextColor(Ui.DANGER)
+                    setPadding(0, Ui.dp(this@TaskListActivity, 4), 0, 0)
+                })
+                card.addView(Ui.button(this, "إعادة محاولة رفع الصورة", Ui.Kind.DANGER, null, true) {
+                    TaskStore.retryUpload(this, p.id)
+                    SyncManager.syncAsync(this)
+                    Toast.makeText(
+                        this, "سيُعاد رفع صورة «${p.label()}» في المزامنة القادمة", Toast.LENGTH_SHORT
+                    ).show()
+                    render()
+                })
+                // مسار واضح لإعادة التصوير إن كان الملف الأصلي نفسه هو سبب المشكلة (تالف/مفقود)،
+                // لا مجرد إعادة محاولة رفع نفس الملف. يعمل مهما كانت حالة النقطة (حتى DONE) ومهما
+                // كان نمطها (AUTO أو يدوي): TaskCaptureActivity تعرض «إعادة التصوير» تلقائيًا لأي
+                // نقطة مُصوَّرة أصلًا (انظر refresh() هناك)، وتصويرها من جديد يسجّل صورة جديدة
+                // بمعرّف جديد تمامًا عبر مسار الالتقاط المعتاد (CaptureService.captureForTask)
+                // ويستبدل بها الصورة الفاشلة؛ TaskStore.markCaptured يمسح uploadError القديم حينها
+                // لأنه يخصّ الصورة القديمة فقط، فتدخل الصورة الجديدة دورة الرفع المعتادة بلا خطأ عالق.
+                card.addView(Ui.button(this, "إعادة تصوير صورة الإثبات", Ui.Kind.DANGER, null, true) {
+                    startActivity(Intent(this, TaskCaptureActivity::class.java).putExtra(TaskCaptureActivity.EXTRA_POINT, p.id))
+                })
+            }
             if (p.mode != "AUTO" && p.status != "DONE" && p.status != "SKIPPED") {
                 card.addView(Ui.button(this, "تصوير الآن", Ui.Kind.PRIMARY, null, true) {
                     startActivity(Intent(this, TaskCaptureActivity::class.java).putExtra(TaskCaptureActivity.EXTRA_POINT, p.id))

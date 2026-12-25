@@ -60,4 +60,27 @@ class TaskLogicTest {
     @Test fun skippedDoesNotNeedReadingEntry() {
         assertFalse(TaskLogic.needsReadingEntry(status = "SKIPPED", reading = ""))
     }
+
+    // متابعة الصور الفاشلة: "جارٍ الرفع" يغطي حالتين بنفس المعنى للعامل — صورة جديدة لم تُرفع
+    // بعد، أو صورة أُعيدت محاولتها للتو (uploadError فارغ بعد إعادة المحاولة لكن لا تأكيد نجاح بعد).
+    @Test fun freshlyCapturedUnuploadedPhotoIsUploading() {
+        assertTrue(TaskLogic.isUploadingPhoto(status = "DONE", recordId = "rec-1", uploaded = false, uploadError = ""))
+    }
+
+    @Test fun retriedPhotoWithClearedErrorIsUploadingAgain() {
+        // بعد TaskStore.retryUpload: uploadError تُمسح، uploaded يبقى false كما كان قبل الفشل
+        assertTrue(TaskLogic.isUploadingPhoto(status = "DONE", recordId = "rec-1", uploaded = false, uploadError = ""))
+    }
+
+    @Test fun confirmedUploadIsNotUploading() {
+        assertFalse(TaskLogic.isUploadingPhoto(status = "DONE", recordId = "rec-1", uploaded = true, uploadError = ""))
+    }
+
+    @Test fun permanentlyFailedPhotoIsNotShownAsUploading() {
+        assertFalse(TaskLogic.isUploadingPhoto(status = "DONE", recordId = "rec-1", uploaded = false, uploadError = "ملف مفقود"))
+    }
+
+    @Test fun noPhotoYetIsNotUploading() {
+        assertFalse(TaskLogic.isUploadingPhoto(status = "ARRIVED", recordId = "", uploaded = false, uploadError = ""))
+    }
 }

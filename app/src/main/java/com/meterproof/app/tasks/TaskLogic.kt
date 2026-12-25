@@ -36,4 +36,12 @@ object TaskLogic {
      * ينطبق على أي نمط (ASK أو AUTO): نقطة أُنجزت (صُوّرت) ولم تُدخَل قراءتها بعد.
      */
     fun needsReadingEntry(status: String, reading: String): Boolean = status == "DONE" && reading.isEmpty()
+
+    /**
+     * هل لا تزال صورة إثبات هذه النقطة بانتظار تأكيد الخادم؟ تشمل حالتين بنفس المعنى من منظور
+     * العامل: صورة جديدة لم تُرفع بعد، أو صورة فشلت ثم طُلبت إعادة رفعها لتوّها
+     * ([TaskStore.retryUpload] تمسح uploadError فقط فتعود هذه الدالة صحيحة من جديد).
+     */
+    fun isUploadingPhoto(status: String, recordId: String, uploaded: Boolean, uploadError: String): Boolean =
+        status == "DONE" && recordId.isNotEmpty() && !uploaded && uploadError.isEmpty()
 }

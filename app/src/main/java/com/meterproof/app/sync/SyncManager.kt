@@ -29,7 +29,56 @@ object SyncManager {
     private const val MAX_RECORDS = 200
     private const val MAX_ROUNDS = 20
 
+    /**
+     * كم مزامنة ناجحة متتالية (لا عطل شبكة) يجب أن يغيب فيها حقل taskUpdatesApplied تمامًا،
+     * رغم وجود تحديثات مهمة فعلية بانتظار التأكيد، قبل اعتباره عدم توافق إصدار حقيقيًا لا عطلًا
+     * عابرًا (وسيطًا حذف الحقل مرة واحدة، ردًّا مخزَّنًا قديمًا...). 3 يوازن بين سرعة الإنذار
+     * وتفادي إنذار كاذب من حادثة واحدة.
+     */
+    const val TASK_ACK_MISMATCH_STREAK = 3
+
     enum class Outcome { OK, NOT_ACTIVATED, OFFLINE, UNAUTHORIZED, ERROR, BUSY }
+
+    /**
+     * العدّاد الجديد بعد مزامنة ناجحة واحدة (ردّ 2xx بجسم JSON صالح — عطل الشبكة لا يصل هنا إطلاقًا
+     * فلا يُحتسب أبدًا كعدم توافق). دالة نقية قابلة للاختبار بلا أندرويد.
+     *
+     * - بلا تحديثات مهمة كانت بانتظار التأكيد هذه الدورة ([hadPendingUpdates]=false): لا دليل
+     *   في أي اتجاه، فالعدّاد يبقى كما هو.
+     * - احتوى الردّ الحقل ولو فارغًا ([serverSentAckField]=true): الخادم يدعم البروتوكول، ينقطع
+     *   العدّاد فورًا (حتى لو لم يتأكَّد شيء في هذه الدورة بعينها — ذلك طبيعي، لا عدم توافق).
+     * - غاب الحقل تمامًا رغم وجود ما يحتاج تأكيدًا: يتقدّم العدّاد خطوة واحدة فقط.
+     */
+    internal fun taskAckMismatchStreakAfter(
+        prevStreak: Int, hadPendingUpdates: Boolean, serverSentAckField: Boolean
+    ): Int = when {
+        !hadPendingUpdates -> prevStreak
+        serverSentAckField -> 0
+        else -> prevStreak + 1
+    }
+
+    /** نتيجة دفعة واحدة ناجحة (ردّ 2xx بجسم JSON صالح) داخل دورة مزامنة واحدة قد تضم عدة دفعات. */
+    internal data class AckRoundResult(val hadPendingUpdates: Boolean, val serverSentAckField: Boolean)
+
+    /**
+     * يحوّل كل دفعات دورة مزامنة واحدة (قد تكون دفعة أو أكثر داخل نفس استدعاء [syncNow]) إلى تحديث
+     * واحد فقط للعدّاد، بدل تحديثه عند كل دفعة على حدة — فثلاث دفعات ناجحة داخل دورة واحدة تُحتسب
+     * كدورة واحدة فقط، لا ثلاث. العدّاد الحقيقي يتقدّم فقط عبر دورات مزامنة مستقلة ومتتالية (أي عبر
+     * عدة استدعاءات لـ [syncNow] عبر الزمن)، تمامًا كما يفعل [taskAckMismatchStreakAfter] أصلًا.
+     * دورة بلا أي دفعة ناجحة (انقطاع شبكة أو خطأ HTTP منذ أول دفعة) لا تُستدعى لها هذه الدالة إطلاقًا
+     * من [syncNow]، فلا تُحتسب كدليل في أي اتجاه.
+     */
+    internal fun taskAckMismatchStreakAfterCycle(
+        prevStreak: Int, roundResults: List<AckRoundResult>
+    ): Int {
+        if (roundResults.isEmpty()) return prevStreak
+        val hadPendingUpdates = roundResults.any { it.hadPendingUpdates }
+        val serverSentAckField = roundResults.any { it.serverSentAckField }
+        return taskAckMismatchStreakAfter(prevStreak, hadPendingUpdates, serverSentAckField)
+    }
+
+    /** هل تجاوز العدّاد الحالي حدّ اعتباره عدم توافق إصدار حقيقيًا يستحق تنبيه العامل/المدير؟ */
+    fun isTaskAckVersionMismatch(streak: Int): Boolean = streak >= TASK_ACK_MISMATCH_STREAK
 
     private val running = AtomicBoolean(false)
 
@@ -116,6 +165,9 @@ object SyncManager {
             val store = EvidenceStore(app)
             var result = Outcome.OK
             var rounds = 0
+            // كل عنصر هنا دفعة ناجحة واحدة داخل هذه الدورة؛ العدّاد يُحدَّث مرة واحدة بعد الحلقة
+            // من كل هذه الدفعات مجتمعة، لا عند كل دفعة (انظر taskAckMismatchStreakAfterCycle).
+            val ackRounds = mutableListOf<AckRoundResult>()
             while (rounds++ < MAX_ROUNDS) {
                 val track = JsonlTail.read(store.trackFileRaw(), settings.syncTrackOffset, MAX_TRACK)
                 val events = JsonlTail.read(store.eventsFileRaw(), settings.syncEventsOffset, MAX_EVENTS)
@@ -162,15 +214,32 @@ object SyncManager {
                     if (j.has("config_version")) settings.syncCfgVersion = j.optInt("config_version", settings.syncCfgVersion)
                     // لا نُنظّف "غير مُزامَن" إلا لما أكّد الخادم تحديثه فعلًا (انظر TaskStore.clearDirty)؛
                     // غياب الحقل (خادم أقدم لم يُحدَّث بعد) يُعامَل بأمان كأن لا شيء أُكِّد، فتُعاد المحاولة لاحقًا.
+                    val serverSentAckField = j.has("taskUpdatesApplied")
                     val appliedArr = j.optJSONArray("taskUpdatesApplied")
                     val applied = if (appliedArr != null) (0 until appliedArr.length()).map { appliedArr.optString(it) } else emptyList()
                     TaskStore.clearDirty(app, tu.first, applied)
+                    // نسجّل نتيجة هذه الدفعة فقط؛ العدّاد نفسه يُحدَّث مرة واحدة بعد نهاية الحلقة
+                    // من كل دفعات هذه الدورة مجتمعة (انظر التعليق عند ackRounds أعلاه).
+                    ackRounds.add(AckRoundResult(tu.second.isNotEmpty(), serverSentAckField))
                     val tasks = j.optJSONArray("tasks")
                     if (tasks != null && j.has("task_version")) TaskStore.applyServer(app, j.optInt("task_version"), tasks)
                 } catch (ex: Exception) {
                     // ردّ غريب: البيانات رُفعت، نتجاهل الإعدادات هذه المرة
                 }
                 if (nothingNew) break
+            }
+            // تحديث واحد فقط لكل دورة مزامنة (هذا الاستدعاء لـ syncNow)، من كل دفعاتها الناجحة
+            // مجتمعة: دفعات عدة داخل نفس الدورة لا ترفع العدّاد إلا مرة واحدة. دورة بلا أي دفعة
+            // ناجحة (انقطاع شبكة أو خطأ HTTP منذ البداية) لا تستدعي هذا إطلاقًا فلا تُحتسب.
+            if (ackRounds.isNotEmpty()) {
+                settings.taskAckMissingStreak = taskAckMismatchStreakAfterCycle(
+                    settings.taskAckMissingStreak, ackRounds
+                )
+                if (isTaskAckVersionMismatch(settings.taskAckMissingStreak)) {
+                    settings.lastError = "⚠ الخادم المتصل به هذا الجهاز أقدم من التطبيق (لا يؤكّد " +
+                        "تحديثات المهام)؛ القراءات والحالات محفوظة محليًا بأمان وستُرسَل تلقائيًا " +
+                        "فور تحديث الخادم، دون أي فقدان"
+                }
             }
             if (result == Outcome.OK) uploadTaskPhotos(app, settings.syncToken, store)
             settings.lastSyncAt = System.currentTimeMillis()

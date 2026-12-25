@@ -158,7 +158,15 @@ object TaskStore {
         }
     }
 
-    /** صورة العداد التُقطت وسُجّلت: النقطة أُنجزت (القراءة تُدخل لاحقًا في نمط ASK). */
+    /**
+     * صورة العداد التُقطت وسُجّلت: النقطة أُنجزت (القراءة تُدخل لاحقًا في نمط ASK).
+     *
+     * يُستدعى أيضًا لإعادة تصوير نقطة سبق أن فشل رفع صورتها (recordId جديد من سجل جديد تمامًا في
+     * EvidenceStore، لا تعديلًا للصورة القديمة): [uploadError] القديم يُمسح هنا لأنه كان يخصّ
+     * [Point.recordId] السابق حصرًا، وهذا السجل الجديد لم يُحاوَل رفعه بعد فلا يجوز أن يبقى مرتبطًا
+     * بخطأ لا يخصّه — وإلا بقيت النقطة مستبعدة من [needingPhoto] رغم وجود صورة جديدة صالحة بانتظار
+     * الرفع. [reading] لا تُمسّ هنا أبدًا فتبقى القراءة المحفوظة كما هي.
+     */
     fun markCaptured(ctx: Context, id: String, recordId: String, now: Long) = synchronized(lock) {
         val p = load(ctx).firstOrNull { it.id == id } ?: return@synchronized
         p.status = "DONE"
@@ -167,6 +175,7 @@ object TaskStore {
         if (p.arrivedAt == 0L) p.arrivedAt = now
         p.dirty = true
         p.uploaded = false
+        p.uploadError = ""
         save(ctx)
     }
 
@@ -257,5 +266,23 @@ object TaskStore {
     /** نقاط يحتاج رفع صورتها إلى مراجعة يدوية (خطأ دائم لا يُحَل بإعادة المحاولة وحدها). */
     fun uploadFailures(ctx: Context): List<Point> = synchronized(lock) {
         load(ctx).filter { it.uploadError.isNotEmpty() }
+    }
+
+    /**
+     * طلب يدوي من العامل لإعادة محاولة رفع صورة فشلت فشلًا دائمًا (مثلًا بعد حذف الملف المفقود
+     * القديم والتقاط صورة جديدة لنفس النقطة، أو بعد إصلاح سبب الرفض على الخادم).
+     *
+     * يمسح [Point.uploadError] فقط — لا يغيّر [Point.uploaded] ولا [Point.recordId] ولا يمسّ ملف
+     * الصورة في [com.meterproof.app.EvidenceStore] إطلاقًا. بعدها تعود النقطة تلقائيًا ضمن
+     * [needingPhoto] فتُحاول [com.meterproof.app.sync.SyncManager] رفعها في دورة المزامنة التالية
+     * بالضبط كأي صورة لم تُرفع بعد؛ فشلت الإعادة مرة أخرى؟ ستُسجَّل في uploadError من جديد
+     * بنفس آلية [markUploadFailed] المعتادة، فلا حلقة لا نهائية ولا افتراض نجاح كاذب.
+     * لا تفعل شيئًا إن لم تكن هذه النقطة في حالة فشل أصلًا (لا خطأ في ذلك، تُتجاهَل بصمت).
+     */
+    fun retryUpload(ctx: Context, id: String) = synchronized(lock) {
+        val p = load(ctx).firstOrNull { it.id == id } ?: return@synchronized
+        if (p.uploadError.isEmpty()) return@synchronized
+        p.uploadError = ""
+        save(ctx)
     }
 }

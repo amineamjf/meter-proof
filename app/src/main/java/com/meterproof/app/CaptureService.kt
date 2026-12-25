@@ -39,6 +39,7 @@ import com.meterproof.app.delivery.DeliveryStore
 import com.meterproof.app.delivery.Sample
 import com.meterproof.app.privacy.GateEventLog
 import com.meterproof.app.privacy.InvoiceDetail
+import com.meterproof.app.privacy.MeterRevealProbe
 import com.meterproof.app.privacy.PrivacyGate
 import com.meterproof.app.privacy.PrivacyTier
 import com.meterproof.app.sync.SyncManager
@@ -863,23 +864,23 @@ class CaptureService : LifecycleService() {
      *   وتُوسم PRIVACY_LEGACY، وكشف الفواتير معطّل لأنه يعتمد على البوابة الكاملة.
      *   وضع FULL يعيد البوابة الكاملة. عينات المعايرة تمر دائمًا على البوابة ولا تُحفظ لها صورة.
      *
-     * - **استثناء مقصود يبقى قائمًا حتى في وضع FULL: صور وضع الجرد (meter) — سواء من جولة يدوية
-     *   أو من نقطة مهمة AUTO — تبقى دائمًا على المرشح القديم (طمس الوجوه فقط PrivacyFilter)، لا على
-     *   PrivacyGate الكاملة، ولو فعّل المدير privacyMode = FULL.**
-     *   السبب: PrivacyGate الكاملة لا تملك آلية «كشف منطقة رقم العداد» (RevealProbe حاليًا مخصص فقط
-     *   لكشف الفاتورة المسلَّمة)، فبلا اقتراح كشف تُعيد السياسة دائمًا ABSTRACT — أي تُحوَّل الصورة
-     *   كلها إلى كتل ألوان غير مقروءة حتى لو لم يظهر أي شخص في الإطار إطلاقًا. تطبيق البوابة الكاملة
-     *   على صور العداد كما هي اليوم يُفقد الصورة قابليتها للقراءة تمامًا، وهو ما يكسر وظيفة التطبيق
-     *   الأساسية (توثيق رقم العداد) — لذا لم يُبدَّل هذا المسار ضمن هذا التدقيق رغم أن التعليق القديم
-     *   وصفه بأنه «مؤقت حتى المرحلة 5»: تبديله الآن غير آمن، لا إصلاح بسيط ومعزول.
-     *   الأثر الفعلي على الخصوصية: المرشح القديم يطمس الوجوه الأمامية الظاهرة فقط؛ شخص يظهر من
-     *   الخلف أو من جانبه البعيد في صورة العداد **لا يُطمس** حتى مع FULL — بخلاف كل الصور الأخرى حيث
-     *   يكشف PersonHazardDetector وجود أي شخص (من أي اتجاه) ويُتلف الصورة بالكامل احتياطًا.
-     *   هذا ثغرة حماية حقيقية وموثَّقة، لا افتراضًا بأن كشف الوجه يعادل كشف الشخص الكامل؛ إصلاحها
-     *   الآمن يتطلب إضافة آلية «كشف منطقة رقم العداد» شبيهة بآلية كشف الفاتورة — ميزة جديدة تتجاوز
-     *   نطاق إصلاح صغير ومعزول، وتحتاج تصميمًا وموافقة منفصلين.
-     *   تُوسم صور العداد دائمًا بعلامة PRIVACY_LEGACY داخل السجل المبصوم لتبقى هذه الصور قابلة للتمييز
-     *   لاحقًا في أي تدقيق خصوصية.
+     * - **تحديث (المرحلة أ، حماية صور العداد): في وضع FULL تحديدًا، صور وضع الجرد (meter) — سواء من
+     *   جولة يدوية أو من نقطة مهمة AUTO — صارت تمر الآن على PrivacyGate الكاملة أيضًا، باستخدام
+     *   [com.meterproof.app.privacy.MeterRevealProbe] كمقترِح كشف (منطقة ثابتة في وسط الإطار بدل
+     *   اقتراح كشف الفاتورة). بهذا تستفيد صور العداد من نفس حماية PersonHazardDetector الكاملة التي
+     *   تحمي كل الصور الأخرى في FULL (كشف شخص من أي اتجاه، لا الوجه الأمامي فقط كما في المرشح
+     *   القديم) — الثغرة الموثَّقة سابقًا (شخص يظهر من الخلف في صورة العداد لا يُطمس حتى مع FULL) لم
+     *   تعد قائمة في هذا الوضع.
+     *   أمان هذا التبديل مضمون بنيويًا لا افتراضًا: [com.meterproof.app.privacy.PrivacyPolicy.decide]
+     *   «عمياء عن المنطقة» عند اتخاذ قرار الإتلاف — أي خطر مكتشَف في أي مكان من الإطار (داخل منطقة
+     *   MeterRevealProbe المقترَحة أو خارجها تمامًا) يُسقط الاقتراح ويُتلف الصورة كاملة بصرف النظر عن
+     *   موضعه؛ فأسوأ أثر لاقتراح كشف سيّئ التموضع هو قابلية قراءة أسوأ (عداد غير واضح)، لا تسريب خصوصية
+     *   أبدًا — انظر privacy/MeterRevealProbeTest.kt الذي يثبت هذا بالسياسة والمحرّك الحقيقيين.
+     *   محدودية معروفة وصريحة (قابلية قراءة لا خصوصية): MeterRevealProbe يفترض دومًا أن العداد في وسط
+     *   الإطار؛ عداد مصوَّر قرب الحافة يبقى مجرَّدًا جزئيًا أو كليًا — لا كشف فعلي لموضع العداد بعد
+     *   (مرحلة لاحقة، لم تُنفَّذ هنا). هذا قصور في جودة القراءة فقط، ولا يُضعف أي ضمان خصوصية قائم.
+     *   **وضع FACES (غير FULL) يبقى بلا أي تغيير**: صور العداد فيه، ككل الصور الأخرى، تستمر على
+     *   المرشح القديم (طمس الوجوه فقط PrivacyFilter) وتُوسم PRIVACY_LEGACY كما كانت تمامًا.
      */
     private fun processImage(image: ImageProxy, mode: String): ByteArray? {
         val raw = image.toBitmap()
@@ -892,6 +893,29 @@ class CaptureService : LifecycleService() {
         }
 
         if (mode == "calib") return processCalibration(oriented, raw)
+
+        if (mode == "meter" && settings.privacyMode == "FULL") {
+            // المرحلة أ من حماية صور العداد: نفس البوابة الكاملة المستخدَمة لباقي صور FULL، لكن
+            // بمقترِح كشف خاص بالعداد (منطقة ثابتة في الوسط) بدل مقترِح كشف الفاتورة. انظر توثيق
+            // processImage أعلاه لشرح لماذا هذا آمن بنيويًا بصرف النظر عن دقة الاقتراح.
+            val gate = PrivacyGate.process(oriented, MeterRevealProbe)
+            if (gate.safeToRecycle) {
+                if (oriented !== raw) oriented.recycle()
+                raw.recycle()
+            }
+            val meterJpeg = gate.jpeg
+            if (meterJpeg == null) {
+                settings.discardedCount = settings.discardedCount + 1
+                val reasons = gate.decision.reasons
+                if (GateEventLog.isFailure(reasons)) {
+                    settings.lastError = "فشلت بوابة الخصوصية: ${reasons.joinToString(",")}"
+                }
+                discardDetail = GateEventLog.discardDetail(mode, reasons, gate.totalMs)
+                return null
+            }
+            captureExtraFlags = captureExtraFlags + GateEventLog.flag(gate.decision.tier)
+            return meterJpeg
+        }
 
         if (mode == "meter" || settings.privacyMode != "FULL") {
             val safe = PrivacyFilter.process(oriented)

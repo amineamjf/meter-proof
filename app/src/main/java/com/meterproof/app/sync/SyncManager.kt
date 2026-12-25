@@ -6,6 +6,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import com.meterproof.app.EvidenceStore
 import com.meterproof.app.Settings
+import com.meterproof.app.tasks.TaskStore
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -129,7 +130,11 @@ object SyncManager {
                 // حتى بلا بيانات جديدة نرسل نبضة حالة واحدة (لتظهر الحالة في اللوحة ونستلم الإعدادات)
                 if (nothingNew && rounds > 1) break
 
-                val body = SyncPayload.build(t, e, r, currentStatus(app, settings, store), settings.syncCfgVersion)
+                val tu = TaskStore.pendingUpdates(app)
+                val body = SyncPayload.build(
+                    t, e, r, currentStatus(app, settings, store), settings.syncCfgVersion,
+                    TaskStore.taskVersion(app), tu.first
+                )
                 val resp = post("/sync", settings.syncToken, body)
                 if (resp == null) {
                     result = Outcome.OFFLINE
@@ -155,11 +160,19 @@ object SyncManager {
                     val cfg = j.optJSONObject("config")
                     if (cfg != null) applyConfig(settings, cfg)
                     if (j.has("config_version")) settings.syncCfgVersion = j.optInt("config_version", settings.syncCfgVersion)
+                    // لا نُنظّف "غير مُزامَن" إلا لما أكّد الخادم تحديثه فعلًا (انظر TaskStore.clearDirty)؛
+                    // غياب الحقل (خادم أقدم لم يُحدَّث بعد) يُعامَل بأمان كأن لا شيء أُكِّد، فتُعاد المحاولة لاحقًا.
+                    val appliedArr = j.optJSONArray("taskUpdatesApplied")
+                    val applied = if (appliedArr != null) (0 until appliedArr.length()).map { appliedArr.optString(it) } else emptyList()
+                    TaskStore.clearDirty(app, tu.first, applied)
+                    val tasks = j.optJSONArray("tasks")
+                    if (tasks != null && j.has("task_version")) TaskStore.applyServer(app, j.optInt("task_version"), tasks)
                 } catch (ex: Exception) {
                     // ردّ غريب: البيانات رُفعت، نتجاهل الإعدادات هذه المرة
                 }
                 if (nothingNew) break
             }
+            if (result == Outcome.OK) uploadTaskPhotos(app, settings.syncToken, store)
             settings.lastSyncAt = System.currentTimeMillis()
             settings.lastSyncResult = result.name
             return result
@@ -168,6 +181,84 @@ object SyncManager {
             return Outcome.ERROR
         } finally {
             running.set(false)
+        }
+    }
+
+    /** قرار ما يُفعل بعد محاولة رفع صورة نقطة مهمة، حسب ردّ الخادم. منطق خالص قابل للاختبار بلا شبكة. */
+    internal enum class PhotoUploadOutcome { MARK_UPLOADED, MARK_FAILED, STOP_BATCH, RETRY_LATER }
+
+    /**
+     * يترجم رمز ردّ HTTP من `/photo` (أو null عند انعدام الاتصال) إلى قرار واحد فقط:
+     * - نجاح (2xx) هو الحالة الوحيدة التي تُعلَّم فيها الصورة مرفوعة.
+     * - 413/415/404 أخطاء دائمة (حجم، صيغة، أو نقطة غير معروفة لدى الخادم): تُسجَّل للمراجعة ولا تُعاد تلقائيًا.
+     * - 401 أو انعدام الاتصال: نوقف الدفعة كاملة، فلا جدوى من إكمالها الآن.
+     * - أي ردّ آخر (خطأ خادم مؤقت مثلًا): لا نُعلّم شيئًا، تُعاد المحاولة في المزامنة التالية.
+     */
+    internal fun photoUploadOutcome(httpCode: Int?): PhotoUploadOutcome = when {
+        httpCode == null -> PhotoUploadOutcome.STOP_BATCH
+        httpCode in 200..299 -> PhotoUploadOutcome.MARK_UPLOADED
+        httpCode == 401 -> PhotoUploadOutcome.STOP_BATCH
+        httpCode == 413 || httpCode == 415 || httpCode == 404 -> PhotoUploadOutcome.MARK_FAILED
+        else -> PhotoUploadOutcome.RETRY_LATER
+    }
+
+    private fun photoFailureReason(label: String, httpCode: Int): String = when (httpCode) {
+        413 -> "⚠ رفض الخادم صورة «$label»: حجمها كبير جدًا"
+        415 -> "⚠ رفض الخادم صورة «$label»: صيغة غير صالحة"
+        404 -> "⚠ تعذّر رفع صورة «$label»: الخادم لا يعرف هذه النقطة"
+        else -> "⚠ رفض الخادم صورة «$label» (رمز $httpCode)"
+    }
+
+    /**
+     * يرفع صور نقاط المهام المنجزة (مرة لكل نقطة). لا يُعلَّم أي شيء "مرفوع" إلا بردّ 2xx
+     * صريح من الخادم (انظر [photoUploadOutcome]). خطأ دائم (ملف مفقود، حجم كبير، صيغة مرفوضة،
+     * نقطة غير معروفة لدى الخادم) يُسجَّل عبر [TaskStore.markUploadFailed] للمراجعة ولا يُحتسب
+     * نجاحًا، وانقطاع الشبكة يوقف الدفعة كاملة لإعادة المحاولة في المزامنة التالية دون فقدان أي شيء.
+     */
+    internal fun uploadTaskPhotos(ctx: Context, token: String, store: EvidenceStore) {
+        if (token.isEmpty()) return
+        for (p in TaskStore.needingPhoto(ctx).take(10)) {
+            try {
+                val f = store.imageFile(p.recordId)
+                if (!f.exists()) {
+                    TaskStore.markUploadFailed(ctx, p.id, "⚠ لم يُعثر على ملف صورة «${p.label()}» محليًا؛ تحتاج مراجعة")
+                    continue
+                }
+                if (f.length() > 3_000_000L) {
+                    TaskStore.markUploadFailed(ctx, p.id, "⚠ صورة «${p.label()}» أكبر من الحد المسموح؛ لم تُرفع")
+                    continue
+                }
+                val ok = postBytes("/photo?record=${p.recordId}&point=${p.id}", token, f.readBytes())
+                when (photoUploadOutcome(ok)) {
+                    PhotoUploadOutcome.MARK_UPLOADED -> TaskStore.markUploaded(ctx, p.id)
+                    PhotoUploadOutcome.MARK_FAILED -> TaskStore.markUploadFailed(ctx, p.id, photoFailureReason(p.label(), ok!!))
+                    PhotoUploadOutcome.STOP_BATCH -> return // لا اتصال أو رمز مرفوض: نوقف الدفعة، لا شيء يُفقد
+                    PhotoUploadOutcome.RETRY_LATER -> { /* خطأ خادم مؤقت: تُعاد المحاولة في المزامنة التالية */ }
+                }
+            } catch (e: Exception) {
+                // خطأ محلي خاص بهذه النقطة فقط: نسجّله ونتابع البقية، لا نوقف الدفعة كلها بسببه
+                TaskStore.markUploadFailed(ctx, p.id, "⚠ خطأ غير متوقع أثناء رفع صورة «${p.label()}»: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun postBytes(path: String, token: String, bytes: ByteArray): Int? {
+        var c: HttpURLConnection? = null
+        return try {
+            c = URL(BASE_URL + path).openConnection() as HttpURLConnection
+            c.requestMethod = "POST"
+            c.connectTimeout = 15_000
+            c.readTimeout = 40_000
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "image/jpeg")
+            c.setRequestProperty("Authorization", "Bearer $token")
+            c.setFixedLengthStreamingMode(bytes.size)
+            c.outputStream.use { it.write(bytes) }
+            c.responseCode
+        } catch (e: Exception) {
+            null
+        } finally {
+            try { c?.disconnect() } catch (e: Exception) { }
         }
     }
 

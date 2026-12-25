@@ -68,10 +68,8 @@ class DeliveryActivity : Activity() {
         setPadding(0, dp(10), 0, dp(4))
     }
 
-    private fun button(text: String, onClick: () -> Unit): Button = Button(this).apply {
-        this.text = text
-        setOnClickListener { onClick() }
-    }
+    private fun button(text: String, kind: Ui.Kind = Ui.Kind.SECONDARY, onClick: () -> Unit): Button =
+        Ui.button(this, text, kind, compact = true, onClick = onClick)
 
     private fun buildUi() {
         val col = LinearLayout(this).apply {
@@ -99,23 +97,23 @@ class DeliveryActivity : Activity() {
                     "(جدران، أبواب، لافتات، أوراق أخرى). إن ظهر وجه أو شخص تُرفض العينة تلقائيًا."
             )
         )
-        col.addView(button("مختبر التدريب (Training Lab)") {
+        col.addView(button("مختبر التدريب (Training Lab)", Ui.Kind.TONAL) {
             startActivity(android.content.Intent(this, TrainingLabActivity::class.java))
         })
         col.addView(button("التقاط عينة: فاتورة ظاهرة") { CaptureService.calibrate(this, true) })
         col.addView(button("التقاط عينة: بلا فاتورة") { CaptureService.calibrate(this, false) })
 
         col.addView(label("2) التدريب والمعايرة", true))
-        col.addView(button("تدريب ومعايرة من العينات") { train() })
+        col.addView(button("تدريب ومعايرة من العينات", Ui.Kind.PRIMARY) { train() })
 
         col.addView(label("3) التفعيل", true))
-        enableButton = button("") { toggleEnabled() }
+        enableButton = button("", Ui.Kind.PRIMARY) { toggleEnabled() }
         col.addView(enableButton)
         outlineButton = button("") { toggleOutline() }
         col.addView(outlineButton)
 
         col.addView(label("4) البيانات", true))
-        col.addView(button("مسح كل بيانات المعايرة") { confirmClear() })
+        col.addView(button("مسح كل بيانات المعايرة", Ui.Kind.DANGER) { confirmClear() })
 
         setContentView(ScrollView(this).apply { addView(col) })
         Ui.apply(this)

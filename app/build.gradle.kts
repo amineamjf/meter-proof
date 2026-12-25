@@ -73,5 +73,6 @@ dependencies {
 
     // اختبارات الوحدة للمنطق النقي (التوقف والحركة وملخص اليوم)
     testImplementation("junit:junit:4.13.2")
+    implementation("com.google.android.material:material:1.12.0")
     testImplementation("org.robolectric:robolectric:4.13")
 }

@@ -153,15 +153,10 @@ class MainActivity : Activity() {
 
     private fun button(
         text: String, kind: Ui.Kind = Ui.Kind.SECONDARY, icon: Int? = null, onClick: () -> Unit
-    ): Button {
-        return Button(this).apply {
-            this.text = text
-            Ui.style(this, kind, icon)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-            setOnClickListener { onClick() }
-        }
+    ): Button = Ui.button(this, text, kind, icon, onClick = onClick).apply {
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) }
     }
 
     /**
@@ -385,6 +380,12 @@ class MainActivity : Activity() {
                 setPadding(dp(16), dp(4), dp(16), dp(32))
             }
             keep.forEach { page.addView(cards[NavPages.SECTIONS.indexOf(it)]) }
+            page.addView(
+                Ui.button(this, "مهام اليوم", Ui.Kind.PRIMARY, Ui.Icon.CHECK) {
+                    startActivity(Intent(this, TaskListActivity::class.java))
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+            )
             setContentView(android.widget.ScrollView(this).apply {
                 setBackgroundColor(cBg)
                 addView(page)
@@ -425,6 +426,7 @@ class MainActivity : Activity() {
             Triple("الخارطة", Ui.Icon.MAP) { startActivity(Intent(this, MapActivity::class.java)) },
             Triple("معرض الصور", Ui.Icon.PHOTOS) { startActivity(Intent(this, PhotoGalleryActivity::class.java)) },
             Triple("جولة العدادات", Ui.Icon.PIN) { startActivity(Intent(this, RoundActivity::class.java)) },
+            Triple("مهام اليوم", Ui.Icon.CHECK) { startActivity(Intent(this, TaskListActivity::class.java)) },
             Triple("كشف الفواتير", Ui.Icon.SPARKLE) { startActivity(Intent(this, DeliveryActivity::class.java)) },
             Triple("التصدير والتحقق", Ui.Icon.EXPORT) { menu?.show(NavPages.Page.EXPORT.id) },
             Triple("الإعدادات", Ui.Icon.SETTINGS) { menu?.show(NavPages.Page.SETTINGS.id) }

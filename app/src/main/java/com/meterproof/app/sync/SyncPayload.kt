@@ -44,10 +44,14 @@ object SyncPayload {
         events: List<String>,
         records: List<String>,
         status: Status,
-        cfgVersion: Int
+        cfgVersion: Int,
+        taskVersion: Int = -1,
+        taskUpdatesJson: String = "[]"
     ): String {
         val sb = StringBuilder()
         sb.append("{\"cfgv\":").append(cfgVersion)
+        sb.append(",\"taskv\":").append(taskVersion)
+        sb.append(",\"taskUpdates\":").append(taskUpdatesJson)
         sb.append(",\"status\":{")
         sb.append("\"sessionActive\":").append(status.sessionActive)
         sb.append(",\"paused\":").append(status.paused)

@@ -242,8 +242,11 @@ async function sync(req: Request): Promise<Response> {
   const { error: ue } = await sb.from("mp_devices").update(upd).eq("id", dev.id);
   if (ue) console.error("sync status", ue.message);
 
-  // تقدّم مهام الجولة من الهاتف
+  // تقدّم مهام الجولة من الهاتف. نؤكّد للهاتف فقط ما طابق صفًا فعليًا وتحدّث حقًا؛ تحديث
+  // بلا خطأ لكن بلا تطابق (معرّف غير موجود لهذا الجهاز، سباق مع حذف المهمة) ليس نجاحًا:
+  // لو اكتفينا بفحص الخطأ لاعتُبر "نجح" رغم عدم تغيّر شيء في القاعدة.
   const TASK_STATUS = new Set(["ARRIVED", "DONE", "SKIPPED"]);
+  const appliedTaskUpdates: string[] = [];
   for (const u of (Array.isArray(b.taskUpdates) ? b.taskUpdates.slice(0, 200) : [])) {
     const pid = String(u?.id ?? "");
     const st = String(u?.status ?? "");
@@ -253,8 +256,10 @@ async function sync(req: Request): Promise<Response> {
     const dn = tsOf(u?.doneAt); if (dn) patch.done_at = dn;
     if (u?.reading !== undefined) patch.reading = str(u.reading, 40);
     if (UUID_RE.test(String(u?.recordId ?? ""))) patch.record_id = u.recordId;
-    const { error: te } = await sb.from("mp_task_points").update(patch).eq("id", pid).eq("device_id", dev.id);
-    if (te) console.error("task update", te.message);
+    const { data: updRows, error: te } = await sb.from("mp_task_points").update(patch)
+      .eq("id", pid).eq("device_id", dev.id).select("id");
+    if (te) { console.error("task update", te.message); continue; }
+    if (updRows && updRows.length) appliedTaskUpdates.push(pid);
   }
 
   const out: Record<string, unknown> = {
@@ -262,6 +267,8 @@ async function sync(req: Request): Promise<Response> {
     received: { track: trackRows.length, events: eventRows.length, records: recordRows.length },
     rejected,
     config_version: dev.config_version,
+    // المعرّفات التي أكّد الخادم تحديثها فعليًا؛ الهاتف لا يُنظّف علامة "غير مُزامَن" إلا لها
+    taskUpdatesApplied: appliedTaskUpdates,
   };
   if (num(b.cfgv) !== dev.config_version) out.config = dev.config;
   out.task_version = dev.task_version;
@@ -480,7 +487,14 @@ async function admin(req: Request, url: URL, path: string): Promise<Response> {
     if (!UUID_RE.test(task)) return json({ error: "bad_task" }, 400);
     const { data: t } = await sb.from("mp_tasks").select("device_id").eq("id", task).maybeSingle();
     if (!t) return json({ error: "not_found" }, 404);
-    await sb.from("mp_tasks").delete().eq("id", task);
+    // نتحقق من نتيجة الحذف فعليًا (select بعد delete) بدل افتراض نجاحه: صف لم يُحذف فعلًا
+    // (تعارض صلاحيات، خطأ اتصال...) يجب ألا يُرَد عنه ok:true.
+    // الحذف هنا يطال سطر المهمة ونقاطها فقط (cascade معرّف في قاعدة البيانات)؛ الأدلة المحفوظة
+    // (mp_records والصور في التخزين) غير مرتبطة بقيد خارجي عمدًا فتبقى كما هي ولا تُمس هنا،
+    // اتساقًا مع كون سجل الأدلة مبصومًا لا يُحذف أبدًا.
+    const { data: delRows, error: de } = await sb.from("mp_tasks").delete().eq("id", task).select("id");
+    if (de) { console.error("delete-task", de.message); return json({ error: "server_error" }, 500); }
+    if (!delRows || delRows.length === 0) return json({ error: "not_found" }, 404);
     await bumpTasks(t.device_id as string);
     return json({ ok: true });
   }

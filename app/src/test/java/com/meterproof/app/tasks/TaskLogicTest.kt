@@ -41,4 +41,23 @@ class TaskLogicTest {
         assertFalse(TaskLogic.shouldFire(1_000L + 60_000L, 1_000L))
         assertTrue(TaskLogic.shouldFire(1_000L + TaskLogic.COOLDOWN_MS, 1_000L))
     }
+
+    // P3: نقطة AUTO أُنجزت (صُوّرت تلقائيًا) بلا قراءة يجب أن تحتاج نافذة إدخال القراءة،
+    // تمامًا كنقطة ASK في نفس الحالة — العامل لا يُترك بلا وسيلة لإدخال القراءة.
+    @Test fun autoModeDoneWithoutReadingNeedsReadingEntry() {
+        assertTrue(TaskLogic.needsReadingEntry(status = "DONE", reading = ""))
+    }
+
+    @Test fun doneWithReadingAlreadyEnteredDoesNotNeedEntry() {
+        assertFalse(TaskLogic.needsReadingEntry(status = "DONE", reading = "12345"))
+    }
+
+    @Test fun notYetDoneDoesNotNeedReadingEntry() {
+        assertFalse(TaskLogic.needsReadingEntry(status = "ARRIVED", reading = ""))
+        assertFalse(TaskLogic.needsReadingEntry(status = "PENDING", reading = ""))
+    }
+
+    @Test fun skippedDoesNotNeedReadingEntry() {
+        assertFalse(TaskLogic.needsReadingEntry(status = "SKIPPED", reading = ""))
+    }
 }

@@ -102,7 +102,7 @@ class TaskListActivity : Activity() {
                 card.addView(Ui.button(this, "تصوير الآن", Ui.Kind.PRIMARY, null, true) {
                     startActivity(Intent(this, TaskCaptureActivity::class.java).putExtra(TaskCaptureActivity.EXTRA_POINT, p.id))
                 })
-            } else if (p.status == "DONE" && p.mode != "AUTO" && p.reading.isEmpty()) {
+            } else if (com.meterproof.app.tasks.TaskLogic.needsReadingEntry(p.status, p.reading)) {
                 card.addView(Ui.button(this, "إدخال القراءة", Ui.Kind.PRIMARY, null, true) {
                     startActivity(Intent(this, TaskCaptureActivity::class.java).putExtra(TaskCaptureActivity.EXTRA_POINT, p.id))
                 })

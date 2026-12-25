@@ -187,4 +187,17 @@ class Settings(context: Context) {
     var lastSyncResult: String
         get() = sp.getString("lastSyncResult", "") ?: ""
         set(v) = sp.edit().putString("lastSyncResult", v).apply()
+
+    /**
+     * عدد مزامنات ناجحة (ردّ 2xx صالح) متتالية كان فيها تحديث مهمة بانتظار تأكيد الخادم
+     * ([TaskStore.pendingUpdates] غير فارغة) لكن حقل taskUpdatesApplied غائب تمامًا من الردّ
+     * (لا فارغ: غائب) — أي أن الخادم المتصل به لا يعرف هذا الحقل إطلاقًا (نسخة أقدم من مزامنة
+     * المهام)، لا أنه ردّ بأن لا شيء تأكَّد هذه الدورة (تلك حالة طبيعية، ليست عدم توافق).
+     * ينقطع العدّاد أول مزامنة ناجحة يحمل ردّها الحقل (حتى لو فارغًا)، أو لا توجد فيها تحديثات
+     * بانتظار الإرسال أصلًا. فشل الشبكة (OFFLINE) لا يصل أبدًا إلى هذا العدّاد، فلا يُحتسب خطأ
+     * اتصال مؤقت كعدم توافق إصدار. انظر [com.meterproof.app.sync.SyncManager.TASK_ACK_MISMATCH_STREAK].
+     */
+    var taskAckMissingStreak: Int
+        get() = sp.getInt("taskAckMissingStreak", 0)
+        set(v) = sp.edit().putInt("taskAckMissingStreak", v).apply()
 }

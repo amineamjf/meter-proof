@@ -29,7 +29,36 @@ object SyncManager {
     private const val MAX_RECORDS = 200
     private const val MAX_ROUNDS = 20
 
+    /**
+     * كم مزامنة ناجحة متتالية (لا عطل شبكة) يجب أن يغيب فيها حقل taskUpdatesApplied تمامًا،
+     * رغم وجود تحديثات مهمة فعلية بانتظار التأكيد، قبل اعتباره عدم توافق إصدار حقيقيًا لا عطلًا
+     * عابرًا (وسيطًا حذف الحقل مرة واحدة، ردًّا مخزَّنًا قديمًا...). 3 يوازن بين سرعة الإنذار
+     * وتفادي إنذار كاذب من حادثة واحدة.
+     */
+    const val TASK_ACK_MISMATCH_STREAK = 3
+
     enum class Outcome { OK, NOT_ACTIVATED, OFFLINE, UNAUTHORIZED, ERROR, BUSY }
+
+    /**
+     * العدّاد الجديد بعد مزامنة ناجحة واحدة (ردّ 2xx بجسم JSON صالح — عطل الشبكة لا يصل هنا إطلاقًا
+     * فلا يُحتسب أبدًا كعدم توافق). دالة نقية قابلة للاختبار بلا أندرويد.
+     *
+     * - بلا تحديثات مهمة كانت بانتظار التأكيد هذه الدورة ([hadPendingUpdates]=false): لا دليل
+     *   في أي اتجاه، فالعدّاد يبقى كما هو.
+     * - احتوى الردّ الحقل ولو فارغًا ([serverSentAckField]=true): الخادم يدعم البروتوكول، ينقطع
+     *   العدّاد فورًا (حتى لو لم يتأكَّد شيء في هذه الدورة بعينها — ذلك طبيعي، لا عدم توافق).
+     * - غاب الحقل تمامًا رغم وجود ما يحتاج تأكيدًا: يتقدّم العدّاد خطوة واحدة فقط.
+     */
+    internal fun taskAckMismatchStreakAfter(
+        prevStreak: Int, hadPendingUpdates: Boolean, serverSentAckField: Boolean
+    ): Int = when {
+        !hadPendingUpdates -> prevStreak
+        serverSentAckField -> 0
+        else -> prevStreak + 1
+    }
+
+    /** هل تجاوز العدّاد الحالي حدّ اعتباره عدم توافق إصدار حقيقيًا يستحق تنبيه العامل/المدير؟ */
+    fun isTaskAckVersionMismatch(streak: Int): Boolean = streak >= TASK_ACK_MISMATCH_STREAK
 
     private val running = AtomicBoolean(false)
 
@@ -162,9 +191,21 @@ object SyncManager {
                     if (j.has("config_version")) settings.syncCfgVersion = j.optInt("config_version", settings.syncCfgVersion)
                     // لا نُنظّف "غير مُزامَن" إلا لما أكّد الخادم تحديثه فعلًا (انظر TaskStore.clearDirty)؛
                     // غياب الحقل (خادم أقدم لم يُحدَّث بعد) يُعامَل بأمان كأن لا شيء أُكِّد، فتُعاد المحاولة لاحقًا.
+                    val serverSentAckField = j.has("taskUpdatesApplied")
                     val appliedArr = j.optJSONArray("taskUpdatesApplied")
                     val applied = if (appliedArr != null) (0 until appliedArr.length()).map { appliedArr.optString(it) } else emptyList()
                     TaskStore.clearDirty(app, tu.first, applied)
+                    // عدم توافق إصدار الخادم مع التطبيق (لا عطل شبكة عابر: هذا السطر لا يُنفَّذ إلا
+                    // بعد ردّ 2xx صالح فعلًا): خادم لا يعرف هذا الحقل إطلاقًا رغم تحديثات بانتظار
+                    // التأكيد، لعدّة دورات متتالية لا دورة واحدة، فلا إنذار كاذب من حادثة عابرة.
+                    settings.taskAckMissingStreak = taskAckMismatchStreakAfter(
+                        settings.taskAckMissingStreak, tu.second.isNotEmpty(), serverSentAckField
+                    )
+                    if (isTaskAckVersionMismatch(settings.taskAckMissingStreak)) {
+                        settings.lastError = "⚠ الخادم المتصل به هذا الجهاز أقدم من التطبيق (لا يؤكّد " +
+                            "تحديثات المهام)؛ القراءات والحالات محفوظة محليًا بأمان وستُرسَل تلقائيًا " +
+                            "فور تحديث الخادم، دون أي فقدان"
+                    }
                     val tasks = j.optJSONArray("tasks")
                     if (tasks != null && j.has("task_version")) TaskStore.applyServer(app, j.optInt("task_version"), tasks)
                 } catch (ex: Exception) {
